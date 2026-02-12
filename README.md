@@ -2,7 +2,7 @@
 
 Authors: Wonjun Jo, Hyunwoo Ha, Kim Ji-Yeon, Hawook Jeong, and Tae-Hyun Oh
 
-Project | Paper
+[Project](https://la-cd.github.io/) | Paper
 
 This repository is based on [ScaLR](https://github.com/valeoai/ScaLR)
 
