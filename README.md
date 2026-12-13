@@ -10,7 +10,25 @@ We use 3D LiDAR supervision to improve how well pretrained image encoders handle
 
 ## Code availability
 
-The implementation builds on [ScaLR](https://github.com/valeoai/ScaLR). The source code has not yet been released.
+The implementation builds on [ScaLR](https://github.com/valeoai/ScaLR). The source code will be released soon.
+
+## Citation
+
+Please cite the published RA-L article:
+
+```bibtex
+@article{jo2026lidar,
+  author  = {Jo, Wonjun and Ha, Hyunwoo and Ji-Yeon, Kim and Jeong, Hawook and Oh, Tae-Hyun},
+  title   = {{LiDAR}-Anchored Collaborative Distillation for Robust {2D} Representations},
+  journal = {IEEE Robotics and Automation Letters},
+  year    = {2026},
+  volume  = {11},
+  number  = {9},
+  pages   = {10744--10751},
+  month   = sep,
+  doi     = {10.1109/LRA.2026.3717193}
+}
+```
 
 ## License
 
