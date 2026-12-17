@@ -1,0 +1,10 @@
+# Suggested Linux/Python 3.11 environment; install torch + torchvision separately.
+numpy==1.26.4
+scipy==1.13.1
+nuscenes-devkit==1.2.0
+opencv-python-headless==4.10.0.84
+pandas==2.2.3
+transforms3d==0.4.2
+PyYAML==6.0.2
+tensorboard==2.18.0
+tqdm==4.67.1

@@ -1,0 +1,469 @@
+diff --git a/datasets/im_pc_dataset.py b/datasets/im_pc_dataset.py
+index 41068a2..d492dbd 100644
+--- a/datasets/im_pc_dataset.py
++++ b/datasets/im_pc_dataset.py
+@@ -100,5 +100,5 @@ class ImPcDataset(PCDataset):
+                 tr.Rotation(inplace=True, dim=2),
+                 tr.RandomApply(tr.FlipXY(inplace=True), prob=2 / 3),
+-                tr.Scale(inplace=True, dims=(0, 1, 2), range=0.1),
++                # LA-CD: no random scaling in the paper recipe.
+             ]
+         )
+diff --git a/datasets/nuscenes_for_scalr.py b/datasets/nuscenes_for_scalr.py
+index 9d71e9d..37cdeaa 100644
+--- a/datasets/nuscenes_for_scalr.py
++++ b/datasets/nuscenes_for_scalr.py
+@@ -13,5 +13,7 @@
+ # limitations under the License.
+
++import json
+ import os
++import utils.transforms as tr
+ import copy
+ import torch
+@@ -122,5 +124,5 @@ class NuScenesSemSeg(PCDataset):
+
+ class NuScenesDistill(ImPcDataset):
+-    def __init__(self, **kwargs):
++    def __init__(self, metadata, split, augment, **kwargs):
+         super().__init__(**kwargs)
+
+@@ -140,12 +142,12 @@ class NuScenesDistill(ImPcDataset):
+
+         # Load data
+-        self.list_keyframes = np.load(
+-            os.path.join(
+-                os.path.dirname(os.path.realpath(__file__)),
+-                f"nuscenes_data_{self.phase}.npy",
+-            ),
+-            allow_pickle=True,
+-        ).item()
+-        assert len(self.list_keyframes) == 28130
++        # LA-CD: regenerate the three AMI training subsets from nuScenes metadata.
++        with open(metadata, encoding="utf-8") as stream:
++            self.list_keyframes = [json.loads(line) for line in stream]
++        expected = {"day": 24745, "dry_day": 19685, "all": 28130}[split]
++        if len(self.list_keyframes) != expected:
++            raise ValueError(f"Expected {expected} {split} keyframes, got {len(self.list_keyframes)}")
++        if not augment:
++            self.pc_augmentations = tr.Identity()
+
+     def __len__(self):
+diff --git a/distill.py b/distill.py
+index bc58728..007a037 100644
+--- a/distill.py
++++ b/distill.py
+@@ -25,5 +25,5 @@ from utils.scheduler import WarmupCosine
+ from datasets import LIST_DATASETS_DISTILL, CollateDistillation
+ from utils.distiller import Distiller
+-from models.image_teacher import ImageTeacher
++from models.image_teacher import ImageEncoder
+
+
+@@ -39,4 +39,7 @@ def get_datasets(config, args):
+     kwargs = {
+         "rootdir": args.path_dataset,
++        "metadata": os.path.join(args.metadata, config["split"] + ".jsonl"),
++        "split": config["split"],
++        "augment": config["augment"],
+         "input_feat": config["point_backbone"]["input_features"],
+         "voxel_size": config["point_backbone"]["voxel_size"],
+@@ -89,8 +92,14 @@ def get_optimizer(parameters, config):
+
+
++class ScalarWarmupCosine(WarmupCosine):
++    # Keep optimizer and scheduler states readable by torch's weights-only loader.
++    def __call__(self, step):
++        return float(super().__call__(step))
++
++
+ def get_scheduler(optimizer, config, len_train_loader):
+     scheduler = torch.optim.lr_scheduler.LambdaLR(
+         optimizer,
+-        WarmupCosine(
++        ScalarWarmupCosine(
+             config["optim"]["iter_warmup"],
+             config["dataloader"]["num_epochs"] * len_train_loader,
+@@ -116,4 +125,9 @@ def distributed_training(gpu, ngpus_per_node, args, config):
+         )
+
++    if args.seed is not None:
++        random.seed(args.seed + args.rank)
++        np.random.seed(args.seed + args.rank)
++        torch.manual_seed(args.seed + args.rank)
++
+     # --- Build networks
+     model_point = Segmenter(
+@@ -125,5 +139,17 @@ def distributed_training(gpu, ngpus_per_node, args, config):
+         layer_norm=config["point_backbone"]["layernorm"],
+     )
+-    model_image = ImageTeacher(config)
++    # LA-CD: reuse the same 3D head with the direction of supervision reversed.
++    model_image = ImageEncoder(config)
++    stage = config["stage"]
++    if stage == 1:
++        model_image.requires_grad_(False).eval()
++    else:
++        ckpt = torch.load(args.stage1, map_location="cpu", weights_only=True)
++        state = {key.removeprefix("module."): value for key, value in ckpt["model_point"].items()}
++        if ckpt.get("smoke_steps") is not None and args.max_steps is None:
++            raise ValueError("A smoke checkpoint is not a trained Stage 1 anchor")
++        model_point.load_state_dict(state)
++        del state, ckpt
++        model_point.requires_grad_(False).eval()
+
+     # ---
+@@ -145,11 +171,13 @@ def distributed_training(gpu, ngpus_per_node, args, config):
+         )
+         model_point = torch.nn.SyncBatchNorm.convert_sync_batchnorm(model_point)
+-        model_point = torch.nn.parallel.DistributedDataParallel(
+-            model_point, device_ids=[args.gpu]
+-        )
+-        # DistributedDataParallel is not needed when a module doesn't have any parameter that requires a gradient
+-        # So we do not apply DistributedDataParallel to model_image
+-        for p in model_image.parameters():
+-            assert not p.requires_grad
++        if stage == 1:
++            model_point = torch.nn.parallel.DistributedDataParallel(
++                model_point, device_ids=[args.gpu]
++            )
++        else:
++            model_image = torch.nn.SyncBatchNorm.convert_sync_batchnorm(model_image)
++            model_image = torch.nn.parallel.DistributedDataParallel(
++                model_image, device_ids=[args.gpu], find_unused_parameters=True
++            )
+     elif args.gpu is not None:
+         # Training on one GPU
+@@ -161,11 +189,12 @@ def distributed_training(gpu, ngpus_per_node, args, config):
+         model_point = torch.nn.DataParallel(model_point).cuda()
+         model_image = torch.nn.DataParallel(model_image).cuda()
++    student = model_point if stage == 1 else model_image
+     if args.gpu == 0 or args.gpu is None:
+-        print(f"Model:\n{model_point}")
+-        nb_param = sum([p.numel() for p in model_point.parameters()]) / 1e6
++        print(f"Student:\n{student}")
++        nb_param = sum([p.numel() for p in student.parameters()]) / 1e6
+         print(f"{nb_param} x 10^6 trainable parameters ")
+
+     # --- Optimizer
+-    optim = get_optimizer(model_point.parameters(), config)
++    optim = get_optimizer(student.parameters(), config)
+
+     # --- Dataset
+@@ -174,4 +203,6 @@ def distributed_training(gpu, ngpus_per_node, args, config):
+
+     # --- Sets the learning rate to the initial LR decayed by 10 every 30 epochs
++    if args.max_steps is not None and args.max_steps > len(train_loader):
++        raise ValueError("--max-steps must fit within the first epoch")
+     scheduler = get_scheduler(optim, config, len(train_loader))
+
+@@ -190,4 +221,6 @@ def distributed_training(gpu, ngpus_per_node, args, config):
+         args.fp16,
+         tensorboard=True,
++        stage=stage,
++        max_steps=args.max_steps,
+     )
+     if args.restart:
+@@ -206,5 +239,5 @@ def main(args, config):
+     args.world_size = 1
+     # URL used to set up distributed training
+-    args.dist_url = "tcp://127.0.0.1:4444"
++    args.dist_url = f"tcp://127.0.0.1:{args.port}"
+     # Distributed backend'
+     args.dist_backend = "nccl"
+@@ -212,7 +245,26 @@ def main(args, config):
+     args.distributed = args.multiprocessing_distributed
+
++    for path in (args.path_dataset, os.path.join(args.metadata, config["split"] + ".jsonl"), args.stage1):
++        if path is not None and not os.path.exists(path):
++            raise FileNotFoundError(path)
++    config["seed"] = args.seed
++    config["fp16"] = args.fp16
++    config["stage1"] = args.stage1
++    config["max_steps"] = args.max_steps
++
+     # Create log directory
+     os.makedirs(args.log_path, exist_ok=True)
+
++    config_path = os.path.join(args.log_path, "recipe.yaml")
++    if args.restart:
++        if config != load_model_config(config_path):
++            raise ValueError("Resume requires the original training recipe.")
++    else:
++        if any(os.path.isfile(os.path.join(args.log_path, name))
++               for name in ("ckpt_last.pth", "ckpt_smoke.pth")):
++            raise FileExistsError("Choose a new log directory or use --restart")
++        with open(config_path, "x") as stream:
++            yaml.safe_dump(config, stream)
++
+     # Set seed
+     if args.seed is not None:
+@@ -234,4 +286,8 @@ def main(args, config):
+     # Multi-GPU or Not
+     ngpus_per_node = torch.cuda.device_count()
++    if not ngpus_per_node:
++        raise RuntimeError("LA-CD training requires CUDA")
++    if args.distributed and config["dataloader"]["batch_size"] % ngpus_per_node:
++        raise ValueError("Global batch size must be divisible by the GPU count")
+     if args.multiprocessing_distributed:
+         # Since we have ngpus_per_node processes per node, the total world_size
+@@ -252,13 +308,15 @@ def main(args, config):
+ def get_default_parser():
+     parser = argparse.ArgumentParser(description="Training")
+-    parser.add_argument(
+-        "--dataset",
+-        type=str,
+-        help="Path to dataset",
+-        default="nuscenes",
+-    )
++    parser.set_defaults(dataset="nuscenes")
++    parser.add_argument("--backbone", choices=("small", "base", "large", "giant"), default="large")
++    parser.add_argument("--metadata", required=True, help="Directory of generated training splits")
++    parser.add_argument("--stage1", help="Stage 1 ckpt_last.pth (required for Stage 2)")
++    parser.add_argument("--port", type=int, default=4444)
++    parser.add_argument("--max-steps", type=int, help="Smoke only: stop after N batches in epoch 1")
++    parser.add_argument("--batch-size", type=int, help="Override the global batch size")
++    parser.add_argument("--workers", type=int, help="Override the total loader worker count")
+     parser.add_argument(
+         "--path_dataset",
+-        type=str,
++        type=str, required=True,
+         help="Path to dataset",
+     )
+@@ -304,4 +362,23 @@ if __name__ == "__main__":
+     config = load_model_config(args.config)
+
++    if args.max_steps is not None and (args.max_steps < 1 or args.restart):
++        parser.error("--max-steps must be positive and cannot be combined with --restart")
++    if args.batch_size is not None:
++        if args.batch_size < 1:
++            parser.error("--batch-size must be positive")
++        config["dataloader"]["batch_size"] = args.batch_size
++    if args.workers is not None:
++        if args.workers < 0:
++            parser.error("--workers cannot be negative")
++        config["dataloader"]["num_workers"] = args.workers
++    if config["stage"] not in (1, 2) or (config["stage"] == 2) != bool(args.stage1):
++        parser.error("Supply --stage1 for Stage 2 only")
++    config["image_backbone"]["images_encoder"] = f"dinov2_vit_{args.backbone}_p14"
++    config["point_backbone"]["nb_class"] = {
++        "small": 384, "base": 768, "large": 1024, "giant": 1536
++    }[args.backbone]
++    if args.gpu is None and not args.multiprocessing_distributed:
++        args.gpu = 0
++
+     # Launch training
+     main(args, config)
+diff --git a/models/dinov2_vision_transformer.py b/models/dinov2_vision_transformer.py
+index ef5406f..644fa03 100644
+--- a/models/dinov2_vision_transformer.py
++++ b/models/dinov2_vision_transformer.py
+@@ -447,4 +447,6 @@ def _make_dinov2_model(
+
+     vits__dict__ = {
++        # LA-CD: expose the existing giant factory.
++        "vit_giant2": vit_giant2,
+         "vit_large": vit_large,
+         "vit_base": vit_base,
+@@ -468,5 +470,5 @@ def _make_dinov2_model(
+             url, model_dir="./dinov2_weights/", map_location="cpu"
+         )
+-        model.load_state_dict(state_dict, strict=False)
++        model.load_state_dict(state_dict, strict=True)
+
+     return model
+diff --git a/models/image_teacher.py b/models/image_teacher.py
+index 2e191a5..f82db5f 100644
+--- a/models/image_teacher.py
++++ b/models/image_teacher.py
+@@ -14,5 +14,5 @@
+
+
+-import torch
++# LA-CD: shared encoder for both distillation directions.
+ import torch.nn as nn
+ import torchvision.transforms as T
+@@ -24,4 +24,5 @@ DINOv2_MODELS = {
+     "dinov2_vit_base_p14": ("dinov2_vitb14", 14, 768),
+     "dinov2_vit_large_p14": ("dinov2_vitl14", 14, 1024),
++    "dinov2_vit_giant_p14": ("dinov2_vitg14", 14, 1536),
+ }
+
+@@ -43,5 +44,5 @@ class Preprocessing:
+
+
+-class ImageTeacher(nn.Module):
++class ImageEncoder(nn.Module):
+     def __init__(self, config):
+         super().__init__()
+@@ -57,5 +58,5 @@ class ImageTeacher(nn.Module):
+         self.embed_dim = embed_dim
+         self.which_feature = config["image_backbone"]["feat"]
+-        print("Image teacher:")
++        print("Image encoder:")
+         print(f"==> model_name: {model_name}")
+         print(f"==> patch_size: {patch_size}")
+@@ -81,40 +82,9 @@ class ImageTeacher(nn.Module):
+         )
+
+-        # Teacher must stay frozen
+-        for param in self.encoder.parameters():
+-            param.requires_grad = False
+-        for param in self.decoder.parameters():
+-            param.requires_grad = False
+-        self.encoder.eval()
+-        self.decoder.eval()
+-
+-    def train(self, mode):
+-        if mode:
+-            raise ValueError("Image teacher cannot be set in train mode")
+-        return super().train(mode)
+-
+     def forward(self, x):
+-        # Check that teacher is in eval mode
+-        assert (not self.encoder.training) and (not self.decoder.training)
+-
+-        # Go through frozen encoder
+-        with torch.no_grad():
+-            x = self.preprocessing(x)
+-
+-            batch_size = x.shape[0]
+-
+-            output = self.encoder.forward_get_last_n(x)
+-            feat = output[self.which_feature]
+-            x = torch.cat(feat, dim=2)
+-
+-            # Remove the CLS token and reshape the patch token features.
+-            x = (
+-                x[:, 1:, :]
+-                .transpose(1, 2)
+-                .view(batch_size, self.embed_dim, self.f_height, self.f_width)
+-            )
+-
+-            # Go through decoder
+-            x = self.decoder(x)
+-
+-        return x
++        # This revision returns CLS + patch tokens. Use only pre-norm patches.
++        output = self.encoder.forward_features(self.preprocessing(x))
++        patches = output[self.which_feature][:, 1:, :]
++        return self.decoder(patches.transpose(1, 2).reshape(
++            x.shape[0], self.embed_dim, self.f_height, self.f_width
++        ))
+diff --git a/utils/distiller.py b/utils/distiller.py
+index c1b346c..7c0d097 100644
+--- a/utils/distiller.py
++++ b/utils/distiller.py
+@@ -15,4 +15,5 @@
+
+ import sys
++from itertools import islice
+ import torch
+ import warnings
+@@ -39,4 +40,6 @@ class Distiller:
+         fp16=True,
+         tensorboard=True,
++        stage=1,
++        max_steps=None,
+     ):
+
+@@ -55,4 +58,9 @@ class Distiller:
+         self.model_point = model_point
+         self.model_image = model_image
++        # LA-CD: switch student, preserving the point projection head.
++        self.stage = stage
++        self.max_steps = max_steps
++        self.student = model_point if stage == 1 else model_image
++        self.student_key = "model_point" if stage == 1 else "model_image"
+         self.rank = rank
+         self.world_size = world_size
+@@ -99,6 +107,6 @@ class Distiller:
+         loader = self.loader_train
+         writer = self.writer_train
+-        model_image = self.model_image.eval()
+-        model_point = self.model_point.train()
++        model_image = self.model_image.train(self.stage == 2)
++        model_point = self.model_point.train(self.stage == 1)
+         if self.rank == 0 or self.rank is None:
+             print("\nTraining: %d/%d epochs" % (self.current_epoch, self.max_epoch))
+@@ -107,13 +115,18 @@ class Distiller:
+
+         # Log frequency
+-        print_freq = np.max((len(loader) // 10, 1))
++        steps = self.max_steps or len(loader)
++        print_freq = np.max((steps // 10, 1))
+
+         # Stat.
+         running_loss = 0.0
+
++        # Bound smoke iterations without changing the training LR schedule.
++        if self.max_steps:
++            loader = islice(loader, steps)
++
+         # Loop over mini-batches
+         if self.rank == 0 or self.rank is None:
+             bar_format = "{desc:<5.5}{percentage:3.0f}%|{bar:50}{r_bar}"
+-            loader = tqdm(loader, bar_format=bar_format)
++            loader = tqdm(loader, total=steps, bar_format=bar_format)
+         for it, batch in enumerate(loader):
+
+@@ -145,8 +158,10 @@ class Distiller:
+                 q = F.normalize(torch.cat(q, dim=0), p=2, dim=1)
+                 loss = torch.norm(k.transpose(1, 0) - q, dim=1, p=2).mean()
++            if self.max_steps and not torch.isfinite(loss):
++                raise FloatingPointError("Non-finite smoke loss")
+             running_loss += loss.detach()
+
+             # Logs
+-            if it % print_freq == print_freq - 1 or it == len(loader) - 1:
++            if it % print_freq == print_freq - 1 or it == steps - 1:
+                 # Gather scores
+                 if self.train_sampler is not None:
+@@ -160,7 +175,7 @@ class Distiller:
+                     self.print_log(running_loss_reduced)
+                     # Save in tensorboard
+-                    if (writer is not None) and (it == len(loader) - 1):
+-                        header = "Pretrain"
+-                        step = self.current_epoch * len(loader) + it
++                    if (writer is not None) and (it == steps - 1):
++                        header = "Pretrain" if self.stage == 1 else "Distil"
++                        step = self.current_epoch * steps + it
+                         writer.add_scalar(header + "/loss", running_loss_reduced, step)
+                         writer.add_scalar(
+@@ -186,6 +201,7 @@ class Distiller:
+             filename,
+             map_location=f"cuda:{rank}",
++            weights_only=True,
+         )
+-        self.model_point.load_state_dict(ckpt["model_point"])
++        self.student.load_state_dict(ckpt[self.student_key])
+         if ckpt.get("optim") is None:
+             warnings.warn("Optimizer state not available")
+@@ -212,5 +228,5 @@ class Distiller:
+             dict_to_save = {
+                 "epoch": self.current_epoch,
+-                "model_point": self.model_point.state_dict(),
++                self.student_key: self.student.state_dict(),
+                 "optim": self.optim.state_dict(),
+                 "scheduler": self.scheduler.state_dict()
+@@ -219,5 +235,12 @@ class Distiller:
+                 "scaler": self.scaler.state_dict() if self.fp16 else None,
+             }
+-            filename = self.path_to_ckpt + "/ckpt_last.pth"
++            if self.max_steps:
++                dict_to_save = {
++                    self.student_key: dict_to_save[self.student_key],
++                    "smoke_steps": self.max_steps,
++                }
++                filename = self.path_to_ckpt + "/ckpt_smoke.pth"
++            else:
++                filename = self.path_to_ckpt + "/ckpt_last.pth"
+             torch.save(dict_to_save, filename)
+
+@@ -226,4 +249,6 @@ class Distiller:
+             self.one_epoch()
+             self.save_state()
++            if self.max_steps:
++                break
+             self.current_epoch += 1
+         if self.rank == 0 or self.rank is None:

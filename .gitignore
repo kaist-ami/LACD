@@ -1,0 +1,13 @@
+__pycache__/
+*.py[cod]
+*.pth
+*.pt
+*.ckpt
+*.pkl
+*.npz
+.venv/
+.DS_Store
+data/
+weights/
+runs/
+lightning_logs/

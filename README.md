@@ -8,7 +8,14 @@ Wonjun Jo, Hyunwoo Ha, Kim Ji-Yeon, Hawook Jeong, and Tae-Hyun Oh
 
 We use 3D LiDAR supervision to improve how well pretrained image encoders handle noise and adverse weather while preserving their performance in clear conditions.
 
-## Core implementation
+## Reproduce the experiments
+
+1. [Train on nuScenes](experiments/README.md). Apply the [LA-CD changes](experiments/lacd.patch) to the pinned ScaLR checkout, generate the splits and run both stages. Start with the two-batch CUDA check.
+2. [Evaluate on Cityscapes](evaluation/README.md). Set `ARCH=base` for **both stages** to compare the frozen ViT-B/14 with its original DINOv2 baseline using the same segmentation head.
+
+These recipes are adapted from our training and evaluation code. The training guide distinguishes the paper's clear-day split from archived variants. The release covers a representative evaluation, not every benchmark. Datasets and weights are not bundled, and we have not independently reproduced the reported scores with this release.
+
+## Minimal example
 
 [lacd.py](lacd.py) contains a standalone PyTorch implementation of the two-stage objective from our [ScaLR](https://github.com/valeoai/ScaLR)-based experiments:
 
@@ -24,7 +31,7 @@ python -m pip install "torch>=2.0"
 python example.py
 ```
 
-For real data, supply encoders and calibrated `(batch, point, row, column)` matches. Rebuild the optimizer after switching stages. The release does not include pretrained weights, datasets or the full training pipeline.
+This example illustrates the objective only. The experiment code uses ScaLR's data loader and models; use its checkpoints for evaluation.
 
 ## Citation
 

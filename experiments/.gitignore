@@ -1,0 +1,8 @@
+/ScaLR/
+/WaffleIron/
+/dinov2_weights/
+/metadata/
+/runs/
+__pycache__/
+*.pth
+*.jsonl
