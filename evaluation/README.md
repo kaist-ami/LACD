@@ -9,19 +9,20 @@ evaluation or depth estimation.
 
 ## Environment
 
-Use a separate Linux GPU environment. The following is a suggested
-compatibility stack for Python 3.10 and CUDA 11.8, not a lockfile recovered
-from the original run. Run the commands from this directory. Keep the
-DINOv2 checkout outside the release tree.
+Use a **separate** Linux x86-64 Conda environment. The prebuilt MMCV extension
+requires its matching PyTorch 2.1 / CUDA 11.8 stack and a compatible GPU.
+This [recipe](environment.yml) is not a historical lockfile or a Blackwell
+configuration. Only training was checked on Blackwell. Run from this directory
+and keep the DINOv2 checkout outside the release tree.
 
 ```bash
-python -m pip install torch==2.1.0 torchvision==0.16.0 --index-url https://download.pytorch.org/whl/cu118
-python -m pip install numpy==1.26.4 opencv-python==4.9.0.80 mmengine==0.10.5 \
-    mmcv==2.1.0 mmsegmentation==1.2.2 ftfy regex \
-    -f https://download.openmmlab.com/mmcv/dist/cu118/torch2.1/index.html
+conda env create -f environment.yml
+conda activate lacd-cityscapes
+python -m pip check
 git clone https://github.com/facebookresearch/dinov2.git ../../dinov2-cityscapes
 git -C ../../dinov2-cityscapes checkout --detach e1277af2ba9496fbadf7aec6eba56e8d882d1e35
 export PYTHONPATH="$(cd ../../dinov2-cityscapes && pwd)${PYTHONPATH:+:$PYTHONPATH}"
+python -c "import mmcv.ops, mmseg.models, dinov2.models.vision_transformer"
 python test_probe.py
 ```
 

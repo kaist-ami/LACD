@@ -10,6 +10,8 @@ We use 3D LiDAR supervision to improve how well pretrained image encoders handle
 
 ## Reproduce the experiments
 
+Use separate Conda environments for [training](experiments/environment.yml) and [evaluation](evaluation/environment.yml). The two guides specify the required CUDA versions and compatible GPUs.
+
 1. [Train on nuScenes](experiments/README.md). Apply the [LA-CD changes](experiments/lacd.patch) to the pinned ScaLR checkout, generate the splits and run both stages. Start with the two-batch CUDA check.
 2. [Evaluate on Cityscapes](evaluation/README.md). Set `ARCH=base` for **both stages** to compare the frozen ViT-B/14 with its original DINOv2 baseline using the same segmentation head.
 

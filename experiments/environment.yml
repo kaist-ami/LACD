@@ -1,0 +1,21 @@
+# Linux x86-64. Run conda env create -f environment.yml from experiments/.
+name: lacd-train
+channels:
+  - conda-forge
+  - nodefaults
+dependencies:
+  - python=3.11
+  - pip
+  - git
+  - setuptools=75.8
+  - pip:
+      - --extra-index-url https://download.pytorch.org/whl/cu128
+      - torch==2.8.0+cu128
+      - torchvision==0.23.0+cu128
+      - -r requirements.txt
+      - Pillow==11.3.0
+      - matplotlib==3.10.3
+      - pyquaternion==0.9.9
+      - scikit-learn==1.6.1
+      - shapely==2.0.7
+      - waffleiron @ git+https://github.com/valeoai/WaffleIron.git@10d44461d7b51580a1ac786069aede166c42cd25

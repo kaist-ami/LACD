@@ -8,17 +8,17 @@ not use the small illustrative module in the repository root.
 
 ## Setup
 
-Run the following **from this directory**, in a fresh Linux environment with
-Python 3.11, Git and CUDA. The suggested versions below are a portable setup,
-not a recovered environment lock. Install a matching PyTorch / torchvision
-build for your driver; for example:
+Run **from this directory** on Linux x86-64 with a CUDA 12.8-compatible driver.
+The archived ScaLR Conda environment used PyTorch 1.11 and CUDA 11.3.
+This [Conda recipe](environment.yml) instead targets the stack used for our
+Blackwell checks (Python 3.11, PyTorch 2.8.0, torchvision 0.23.0, NumPy 1.26.4).
+It installs the pinned WaffleIron revision and [training dependencies](requirements.txt).
+It is a reconstruction, not an export of the original environment.
 
 ```bash
-python -m pip install torch==2.8.0 torchvision==0.23.0 --index-url https://download.pytorch.org/whl/cu128
-python -m pip install -r requirements.txt
-git clone https://github.com/valeoai/WaffleIron.git
-git -C WaffleIron checkout --detach 10d44461d7b51580a1ac786069aede166c42cd25
-python -m pip install -e WaffleIron
+conda env create -f environment.yml
+conda activate lacd-train
+python -m pip check
 git clone https://github.com/valeoai/ScaLR.git
 git -C ScaLR checkout --detach 044bde447a4b2f2a82d3bab9f05a1eae3dec3e46
 git -C ScaLR apply --check ../lacd.patch
@@ -26,7 +26,7 @@ git -C ScaLR apply ../lacd.patch
 python ScaLR/distill.py --help
 ```
 
-Use fresh clones and apply the patch once. The two original ScaLR base
+Use a fresh clone and apply the patch once. The two original ScaLR base
 revisions differ only in their README. Keep upstream notices and licenses
 when using [ScaLR](https://github.com/valeoai/ScaLR),
 [WaffleIron](https://github.com/valeoai/WaffleIron) and

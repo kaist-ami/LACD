@@ -1,0 +1,28 @@
+# Linux x86-64. Separate legacy CUDA stack for the compiled MMCV extension.
+name: lacd-cityscapes
+channels:
+  - conda-forge
+  - nodefaults
+dependencies:
+  - python=3.10
+  - pip
+  - git
+  - setuptools=75.8
+  - libgl
+  - glib
+  - pip:
+      - --extra-index-url https://download.pytorch.org/whl/cu118
+      - torch==2.1.0+cu118
+      - torchvision==0.16.0+cu118
+      - numpy==1.26.4
+      - scipy==1.13.1
+      - Pillow==10.4.0
+      - matplotlib==3.9.2
+      - opencv-python==4.9.0.80
+      - mmengine==0.10.5
+      - mmcv @ https://download.openmmlab.com/mmcv/dist/cu118/torch2.1.0/mmcv-2.1.0-cp310-cp310-manylinux1_x86_64.whl
+      - mmsegmentation==1.2.2
+      - ftfy==6.3.1
+      - regex==2024.11.6
+      - yapf==0.40.2
+      - cityscapesScripts==2.2.4
