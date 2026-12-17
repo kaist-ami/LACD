@@ -130,7 +130,16 @@ python ScaLR/distill.py --config configs/stage2.yaml --backbone "$ARCH" \
   `module.encoder.` (distributed) or `encoder.` (single GPU) prefixes.
   Stage 1 uses `model_point`, not a downstream image encoder.
 
-The patch targets only this training path. It omits other encoders, auxiliary
-heads and corruption ablations. Smoke checks used synthetic CPU batches with
-a reduced point network, not a full nuScenes training run. Historical scene
-ordering, seeds, CUDA software and the publication scores have not been verified.
+## Validation and scope
+
+We checked both stages on nuScenes with ViT-B/14 and WaffleIron-768 using
+PyTorch 2.8.0+cu128 on RTX PRO 6000 Blackwell GPUs. A single GPU ran two
+batches per stage in FP32. Two GPUs ran four batches per stage in distributed
+mixed precision with global batches of 8 and 32. We checked that Stage 2
+loaded the Stage 1 weights, student tensors were finite and the image weights
+changed. For this two-GPU layout use two visible devices, `ARCH=base` and
+`--workers 4` with the distributed commands above.
+
+These are execution checks, not a full benchmark. The patch omits other
+encoders, auxiliary heads and corruption ablations. Historical scene ordering,
+seeds, CUDA software and the publication scores have not been verified.

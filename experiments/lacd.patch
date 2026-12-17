@@ -50,7 +50,7 @@ index 9d71e9d..37cdeaa 100644
 
      def __len__(self):
 diff --git a/distill.py b/distill.py
-index bc58728..007a037 100644
+index bc58728..8a2c9bd 100644
 --- a/distill.py
 +++ b/distill.py
 @@ -25,5 +25,5 @@ from utils.scheduler import WarmupCosine
@@ -157,21 +157,34 @@ index bc58728..007a037 100644
 +        raise ValueError("--max-steps must fit within the first epoch")
      scheduler = get_scheduler(optim, config, len(train_loader))
 
-@@ -190,4 +221,6 @@ def distributed_training(gpu, ngpus_per_node, args, config):
+@@ -190,8 +221,16 @@ def distributed_training(gpu, ngpus_per_node, args, config):
          args.fp16,
          tensorboard=True,
 +        stage=stage,
 +        max_steps=args.max_steps,
      )
-     if args.restart:
-@@ -206,5 +239,5 @@ def main(args, config):
+-    if args.restart:
+-        mng.load_state()
+-    mng.train()
++    try:
++        if args.restart:
++            mng.load_state()
++        mng.train()
++    finally:
++        if mng.writer_train is not None:
++            mng.writer_train.close()
++        if torch.distributed.is_initialized():
++            torch.distributed.destroy_process_group()
+
+
+@@ -206,5 +245,5 @@ def main(args, config):
      args.world_size = 1
      # URL used to set up distributed training
 -    args.dist_url = "tcp://127.0.0.1:4444"
 +    args.dist_url = f"tcp://127.0.0.1:{args.port}"
      # Distributed backend'
      args.dist_backend = "nccl"
-@@ -212,7 +245,26 @@ def main(args, config):
+@@ -212,7 +251,26 @@ def main(args, config):
      args.distributed = args.multiprocessing_distributed
 
 +    for path in (args.path_dataset, os.path.join(args.metadata, config["split"] + ".jsonl"), args.stage1):
@@ -198,7 +211,7 @@ index bc58728..007a037 100644
 +
      # Set seed
      if args.seed is not None:
-@@ -234,4 +286,8 @@ def main(args, config):
+@@ -234,4 +292,8 @@ def main(args, config):
      # Multi-GPU or Not
      ngpus_per_node = torch.cuda.device_count()
 +    if not ngpus_per_node:
@@ -207,7 +220,7 @@ index bc58728..007a037 100644
 +        raise ValueError("Global batch size must be divisible by the GPU count")
      if args.multiprocessing_distributed:
          # Since we have ngpus_per_node processes per node, the total world_size
-@@ -252,13 +308,15 @@ def main(args, config):
+@@ -252,13 +314,15 @@ def main(args, config):
  def get_default_parser():
      parser = argparse.ArgumentParser(description="Training")
 -    parser.add_argument(
@@ -230,7 +243,7 @@ index bc58728..007a037 100644
 +        type=str, required=True,
          help="Path to dataset",
      )
-@@ -304,4 +362,23 @@ if __name__ == "__main__":
+@@ -304,4 +368,23 @@ if __name__ == "__main__":
      config = load_model_config(args.config)
 
 +    if args.max_steps is not None and (args.max_steps < 1 or args.restart):
