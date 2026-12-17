@@ -1,4 +1,3 @@
-# Linux x86-64. Run conda env create -f environment.yml from experiments/.
 name: lacd-train
 channels:
   - conda-forge

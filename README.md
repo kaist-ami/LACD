@@ -15,7 +15,7 @@ Use separate Conda environments for [training](experiments/environment.yml) and 
 1. [Train on nuScenes](experiments/README.md). Apply the [LA-CD changes](experiments/lacd.patch) to the pinned ScaLR checkout, generate the splits and run both stages. Start with the two-batch CUDA check.
 2. [Evaluate on Cityscapes](evaluation/README.md). Set `ARCH=base` for **both stages** to compare the frozen ViT-B/14 with its original DINOv2 baseline using the same segmentation head.
 
-These recipes are adapted from our training and evaluation code. The training guide distinguishes the paper's clear-day split from archived variants. The release covers a representative evaluation, not every benchmark. Datasets and weights are not bundled, and we have not independently reproduced the reported scores with this release.
+This release covers the two training stages and one Cityscapes evaluation. It does not include datasets or weights. The reported scores have not been independently reproduced with this release.
 
 ## Minimal example
 
@@ -33,7 +33,7 @@ python -m pip install "torch>=2.0"
 python example.py
 ```
 
-This example illustrates the objective only. The experiment code uses ScaLR's data loader and models; use its checkpoints for evaluation.
+Use the ScaLR training checkpoints for evaluation.
 
 ## Citation
 

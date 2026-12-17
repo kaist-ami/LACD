@@ -1,10 +1,8 @@
 # LA-CD • two-stage nuScenes training
 
-This is the DINOv2 / WaffleIron training path extracted from our two ScaLR
-experiment trees. The [patch](lacd.patch) applies both stages to one shared
-upstream checkout. It keeps ScaLR's calibrated matching, distiller, optimizer,
-scheduler and distributed training, and selects which network learns. It does
-not use the small illustrative module in the repository root.
+The [patch](lacd.patch) trains WaffleIron and DINOv2 in two stages using one
+ScaLR checkout. It switches the teacher and student while retaining ScaLR's
+calibrated matching, optimizer, scheduler and distributed training.
 
 ## Setup
 
@@ -26,8 +24,7 @@ git -C ScaLR apply ../lacd.patch
 python ScaLR/distill.py --help
 ```
 
-Use a fresh clone and apply the patch once. The two original ScaLR base
-revisions differ only in their README. Keep upstream notices and licenses
+Use a fresh clone and apply the patch once. Keep upstream notices and licenses
 when using [ScaLR](https://github.com/valeoai/ScaLR),
 [WaffleIron](https://github.com/valeoai/WaffleIron) and
 [DINOv2](https://github.com/facebookresearch/dinov2). No weights or dataset
@@ -49,8 +46,7 @@ python prepare_nuscenes.py "$DATA" "$META"
 
 Run once with a new output directory. The generator uses the official
 training scene list, sorts scene names, follows keyframes and saves local
-JSONL files with image/LiDAR filenames, calibration and poses. It replaces
-the private NumPy tables, not the underlying sensors or projection code.
+JSONL files with image/LiDAR filenames, calibration and poses.
 The counts below are keyframes, not camera images. One camera is sampled per
 keyframe. Scene descriptions are matched case-insensitively.
 
@@ -61,13 +57,10 @@ keyframe. Scene descriptions are matched case-insensitively.
 | `stage1-dry-day.yaml` | Exclude “night” and “rain” | 19,685 | None |
 | `stage2.yaml` | Full train | 28,130 | None |
 
-**Which Stage 1?** The first row follows the [paper](https://arxiv.org/abs/2602.12524)
-description. The last saved training source had point augmentations disabled.
-The other two Stage 1 configurations reflect that source and the separately
-named day and dry-day experiments. Historical day runs include rainy daytime
-scenes. They must not be described as day-clear. We could not trace every
-table entry to a unique archived launch configuration; these are explicit
-reconstruction choices, not a claim of exact metric replication.
+Use `stage1.yaml` for the [paper](https://arxiv.org/abs/2602.12524) recipe.
+The two alternative Stage 1 configurations disable point augmentation.
+Of the Stage 1 options, only `stage1-day.yaml` includes rainy daytime scenes. The exact mapping
+between historical runs and published results remains unverified.
 
 ## Two-step smoke check (optional)
 
@@ -90,7 +83,7 @@ loader-based LR schedule (the first warmup step has zero LR). Choose at least
 two batches to exercise a nonzero LR. Reduce `--batch-size` to 1 if needed;
 `--workers 0` loads data in the main process. Smoke runs write only student
 weights and a step marker in `ckpt_smoke.pth`. They cannot resume or supply a
-Stage 1 anchor for full training. Never report smoke losses as benchmark results.
+Stage 1 anchor for full training.
 
 ## Train
 

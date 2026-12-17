@@ -9,11 +9,10 @@ evaluation or depth estimation.
 
 ## Environment
 
-Use a **separate** Linux x86-64 Conda environment. The prebuilt MMCV extension
-requires its matching PyTorch 2.1 / CUDA 11.8 stack and a compatible GPU.
-This [recipe](environment.yml) is not a historical lockfile or a Blackwell
-configuration. Only training was checked on Blackwell. Run from this directory
-and keep the DINOv2 checkout outside the release tree.
+Use a [separate Linux x86-64 Conda environment](environment.yml) for the
+prebuilt MMCV extension, which requires PyTorch 2.1, CUDA 11.8 and a compatible
+GPU. This setup does not target Blackwell. Run from this directory and keep
+the DINOv2 checkout outside the release tree.
 
 ```bash
 conda env create -f environment.yml
@@ -26,9 +25,8 @@ python -c "import mmcv.ops, mmseg.models, dinov2.models.vision_transformer"
 python test_probe.py
 ```
 
-The CPU tests need only PyTorch. They round-trip synthetic weights and reject
-missing and incompatible model states. They do not run MMSegmentation,
-load real weights or verify a paper score.
+The PyTorch-only CPU tests use synthetic weights to check loading and
+rejection of missing or incompatible model states. They do not run MMSegmentation.
 
 ## Inputs
 
@@ -73,8 +71,7 @@ behavior before comparing against other protocols.
 
 ## Recipe and provenance
 
-- The original baseline and LA-CD configs differed only in the backbone
-  checkpoint (apart from comments). [cityscapes.py](cityscapes.py) keeps
+- Both runs use [cityscapes.py](cityscapes.py) with
   the 518 × 518 crop, random resize/flip and photometric augmentation,
   batch size 128, SGD (0.01, momentum 0.9, weight decay 0.0005), polynomial
   schedule, 300 epochs and validation every 20 epochs. Inference uses

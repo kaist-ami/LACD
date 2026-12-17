@@ -1,5 +1,4 @@
 # Adapted from our DINOv2_mmseg ViT-B/14 Cityscapes linear-probe experiment.
-# One config for both initializations. See README.md for release changes.
 dataset_type = 'CityscapesDataset'
 data_root = 'data/cityscapes'
 crop_size = (518, 518)
