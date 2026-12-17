@@ -8,9 +8,23 @@ Wonjun Jo, Hyunwoo Ha, Kim Ji-Yeon, Hawook Jeong, and Tae-Hyun Oh
 
 We use 3D LiDAR supervision to improve how well pretrained image encoders handle noise and adverse weather while preserving their performance in clear conditions.
 
-## Code availability
+## Core implementation
 
-The implementation builds on [ScaLR](https://github.com/valeoai/ScaLR). The source code will be released soon.
+[lacd.py](lacd.py) contains a standalone PyTorch implementation of the two-stage objective from our [ScaLR](https://github.com/valeoai/ScaLR)-based experiments:
+
+1. **Image → LiDAR:** Freeze the pretrained image encoder and train the LiDAR encoder and linear head on clear daytime pairs.
+2. **LiDAR → image:** Call `model.set_stage(2)` on the same model. Freeze the trained LiDAR encoder and head, then update the image encoder on all conditions.
+
+Both stages minimize the mean Euclidean distance between L2-normalized features at matched pixels and points.
+
+Run the [CPU example](example.py) with synthetic data:
+
+```bash
+python -m pip install "torch>=2.0"
+python example.py
+```
+
+For real data, supply encoders and calibrated `(batch, point, row, column)` matches. Rebuild the optimizer after switching stages. The release does not include pretrained weights, datasets or the full training pipeline.
 
 ## Citation
 
