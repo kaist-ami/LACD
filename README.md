@@ -23,7 +23,17 @@ Compare the original DINOv2 ViT-B/14 with the image encoder after collaborative 
 2. [Check the inputs and run the nuScenes evaluations](evaluation/README.md) in the same environment. The [CPU preflight](evaluation/check.py) tests all four protocols on real samples using DINOv2 or the completed Stage 2 encoder.
 3. [Compare the results](evaluation/README.md#reference-results) on the full validation set and its clear daytime, rainy daytime and night subsets.
 
-The release covers these ViT-B/14 experiments. Datasets and weights are not bundled.
+Datasets and weights are not bundled.
+
+## DINOv3 results
+
+[Table X](https://doi.org/10.1109/LRA.2026.3717193) reports single-run results for **DINOv3 ViT-H+/16** before and after collaborative distillation. The commands above cover DINOv2 ViT-B/14 only.
+
+| Task | Dataset | DINOv3 | + CD |
+| --- | --- | ---: | ---: |
+| 2D semantic segmentation · mIoU (%) ↑ | nuScenes | 64.5 | 65.4 |
+| | nuImages | 83.7 | 84.2 |
+| Monocular depth · RMSE (m) ↓ | nuScenes | 5.21 | 5.20 |
 
 ## Minimal example
 
