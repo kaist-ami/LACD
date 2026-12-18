@@ -30,13 +30,14 @@ when using [ScaLR](https://github.com/valeoai/ScaLR),
 [DINOv2](https://github.com/facebookresearch/dinov2). No weights or dataset
 records are included. The first training launch retrieves official DINOv2
 weights through ScaLR. To pre-cache them, put the corresponding unmodified
-file (e.g. `dinov2_vitl14_pretrain.pth`) in `dinov2_weights/` before launch.
+file (e.g. `dinov2_vitb14_pretrain.pth`) in `dinov2_weights/` before launch.
 
 ## Build training splits
 
 Obtain [nuScenes v1.0-trainval](https://www.nuscenes.org/nuscenes) under
 its terms. `DATA` should contain `v1.0-trainval/`, `maps/`, `samples/LIDAR_TOP/`
-and the six `samples/CAM_*/` folders. No lidarseg annotations are required.
+and the six `samples/CAM_*/` folders. Pretraining does not use lidarseg labels.
+The [downstream segmentation evaluation](../evaluation/README.md) requires them.
 
 ```bash
 export DATA=/path/to/nuscenes
@@ -88,19 +89,19 @@ Stage 1 anchor for full training.
 ## Train
 
 Keep the same shell, working directory and backbone for both launches.
-Example for four visible GPUs and ViT-L/14:
+Example for two visible GPUs and ViT-B/14, matching the downstream evaluation:
 
 ```bash
-export CUDA_VISIBLE_DEVICES=0,1,2,3
-export ARCH=large
-export RUN="$PWD/runs/vitl14-paper"
+export CUDA_VISIBLE_DEVICES=0,1
+export ARCH=base
+export RUN="$PWD/runs/vitb14-paper"
 python ScaLR/distill.py --config configs/stage1.yaml --backbone "$ARCH" \
   --path_dataset "$DATA" --metadata "$META" --log_path "$RUN/stage1" \
-  --multiprocessing-distributed --fp16 --seed 0
+  --multiprocessing-distributed --workers 4 --fp16 --seed 0
 
 python ScaLR/distill.py --config configs/stage2.yaml --backbone "$ARCH" \
   --stage1 "$RUN/stage1/ckpt_last.pth" --path_dataset "$DATA" --metadata "$META" \
-  --log_path "$RUN/stage2" --multiprocessing-distributed --fp16 --seed 0
+  --log_path "$RUN/stage2" --multiprocessing-distributed --workers 4 --fp16 --seed 0
 ```
 
 - Set `ARCH` to `small`, `base`, `large` or `giant` for non-register DINOv2
@@ -122,6 +123,8 @@ python ScaLR/distill.py --config configs/stage2.yaml --backbone "$ARCH" \
   For evaluation use `$RUN/stage2/ckpt_last.pth`, key `model_image` with
   `module.encoder.` (distributed) or `encoder.` (single GPU) prefixes.
   Stage 1 uses `model_point`, not a downstream image encoder.
+
+Next: [evaluate ViT-B/14 on nuScenes segmentation and depth](../evaluation/README.md).
 
 ## Validation and scope
 

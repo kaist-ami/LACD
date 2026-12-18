@@ -8,14 +8,22 @@ Wonjun Jo, Hyunwoo Ha, Kim Ji-Yeon, Hawook Jeong, and Tae-Hyun Oh
 
 We use 3D LiDAR supervision to improve how well pretrained image encoders handle noise and adverse weather while preserving their performance in clear conditions.
 
-## Reproduce the experiments
+## nuScenes semantic segmentation and depth · Tables I and II
 
-Use separate Conda environments for [training](experiments/environment.yml) and [evaluation](evaluation/environment.yml). The two guides specify the required CUDA versions and compatible GPUs.
+Compare the original DINOv2 ViT-B/14 with the image encoder after collaborative distillation (+ CD). The table shows **published reference scores** on the full validation split, not new measurements.
 
-1. [Train on nuScenes](experiments/README.md). Apply the [LA-CD changes](experiments/lacd.patch) to the pinned ScaLR checkout, generate the splits and run both stages. Start with the two-batch CUDA check.
-2. [Evaluate on Cityscapes](evaluation/README.md). Set `ARCH=base` for **both stages** to compare the frozen ViT-B/14 with its original DINOv2 baseline using the same segmentation head.
+| Task | Protocol | DINOv2 | + CD |
+| --- | --- | ---: | ---: |
+| 2D semantic segmentation · mIoU (%) ↑ | 100% linear probing | 52.3 | 55.5 |
+| | 1% fine-tuning | 39.0 | 39.8 |
+| Monocular depth · RMSE (m) ↓ | 100% linear probing | 8.01 | 7.18 |
+| | 100% fine-tuning | 5.46 | 5.42 |
 
-This release covers the two training stages and one Cityscapes evaluation. It does not include datasets or weights. The reported scores have not been independently reproduced with this release.
+1. [Set up and train](experiments/README.md) with the [Conda environment](experiments/environment.yml). Use `--backbone base` in both stages.
+2. [Run the nuScenes evaluations](evaluation/README.md) in the same environment. Each protocol starts from the original DINOv2 weights or a completed Stage 2 checkpoint.
+3. [Compare the results](evaluation/README.md#reference-results) on the full validation set and its clear daytime, rainy daytime and night subsets.
+
+The release covers these ViT-B/14 experiments. Datasets and weights are not bundled.
 
 ## Minimal example
 

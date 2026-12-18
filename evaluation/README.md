@@ -1,88 +1,95 @@
-# Cityscapes linear probe · ViT-B/14
+# nuScenes evaluation · ViT-B/14
 
-This is the frozen-backbone comparison from our Cityscapes experiment.
-Train a separate segmentation head for each encoder. The **baseline** is
-the original DINOv2 ViT-B/14 (no registers); **LA-CD** uses the ViT-B/14
-image encoder after stage 2. Both use the same data, head and optimizer.
-This recipe is for clean Cityscapes validation mIoU, not adverse-weather
-evaluation or depth estimation.
+Run the four in-domain protocols from [Tables I and II](https://doi.org/10.1109/LRA.2026.3717193).
+Each run fits a fresh task head and scores all 6,019 validation keyframes. **LP**
+freezes the backbone; **FT** updates both the backbone and the head.
 
-## Environment
+## Setup
 
-Use a [separate Linux x86-64 Conda environment](environment.yml) for the
-prebuilt MMCV extension, which requires PyTorch 2.1, CUDA 11.8 and a compatible
-GPU. This setup does not target Blackwell. Run from this directory and keep
-the DINOv2 checkout outside the release tree.
+Follow the [training setup](../experiments/README.md#setup), including the pinned
+ScaLR checkout and patch. Use the same `lacd-train` environment. Start **in this
+directory** (`evaluation/`) and select one CUDA GPU. If you placed ScaLR outside
+`experiments/ScaLR`, add `--scalr /path/to/ScaLR` to each evaluation command.
 
-```bash
-conda env create -f environment.yml
-conda activate lacd-cityscapes
-python -m pip check
-git clone https://github.com/facebookresearch/dinov2.git ../../dinov2-cityscapes
-git -C ../../dinov2-cityscapes checkout --detach e1277af2ba9496fbadf7aec6eba56e8d882d1e35
-export PYTHONPATH="$(cd ../../dinov2-cityscapes && pwd)${PYTHONPATH:+:$PYTHONPATH}"
-python -c "import mmcv.ops, mmseg.models, dinov2.models.vision_transformer"
-python test_probe.py
-```
-
-The PyTorch-only CPU tests use synthetic weights to check loading and
-rejection of missing or incompatible model states. They do not run MMSegmentation.
-
-## Inputs
-
-- Prepare [Cityscapes](https://www.cityscapes-dataset.com/) locally. The root
-  must contain `leftImg8bit/{train,val}/<city>/*_leftImg8bit.png` and
-  `gtFine/{train,val}/<city>/*_gtFine_labelTrainIds.png`. Use the official
-  Cityscapes scripts to generate **train IDs**, not the original label IDs.
-- Follow the [training recipe](../experiments/README.md) with **`ARCH=base`**
-  for both stages and a fresh run directory. The default ViT-L/14 example
-  does not fit this probe. Use `$RUN/stage2/ckpt_last.pth`, not a partial
-  `ckpt_smoke.pth`. The loader extracts `model_image`, strips optional `module.`
-  and required `encoder.` prefixes, then loads the encoder strictly.
-  The smaller standalone objective example is not this checkpoint format.
-- For the control use the raw [DINOv2 ViT-B/14 weights](https://dl.fbaipublicfiles.com/dinov2/dinov2_vitb14/dinov2_vitb14_pretrain.pth).
-  No weights or datasets are included.
-
-## Train, then evaluate
-
-Replace the paths below. Use the same GPU type and batch size for both runs.
-Use fresh work directories and only trusted local checkpoints. Test strictly
-loads a **complete probe checkpoint produced by this script**, including
-the encoder and trained head, not a stage-2 file.
+- `DATA`: [nuScenes v1.0-trainval](https://www.nuscenes.org/nuscenes) with
+  `v1.0-trainval/`, `maps/`, `samples/LIDAR_TOP/` and the six camera folders.
+  For segmentation install lidarseg, including `v1.0-trainval/lidarseg.json`
+  and `lidarseg/v1.0-trainval/`. Neither task needs sweeps.
+- `BASE`: original, non-register DINOv2 ViT-B/14 weights cached by ScaLR.
+- `CD`: the full ViT-B/14 Stage 2 image checkpoint. Do not use a Stage 1 or
+  smoke checkpoint. Only load trusted weights.
 
 ```bash
-CITY=/path/to/cityscapes
-LACD_B14=/path/to/stage2-vitb14/ckpt_last.pth
-DINO_B14=/path/to/dinov2_vitb14_pretrain.pth
-
-python probe.py train "$LACD_B14" --data-root "$CITY" --work-dir runs/lacd
-python probe.py train "$DINO_B14" --baseline --data-root "$CITY" --work-dir runs/dinov2
-
-python probe.py test runs/lacd/epoch_300.pth --data-root "$CITY" --work-dir runs/lacd-val
-python probe.py test runs/dinov2/epoch_300.pth --data-root "$CITY" --work-dir runs/dinov2-val
+conda activate lacd-train
+export CUDA_VISIBLE_DEVICES=0
+export DATA=/path/to/nuscenes
+export BASE=../experiments/dinov2_weights/dinov2_vitb14_pretrain.pth
+export CD=../experiments/runs/vitb14-paper/stage2/ckpt_last.pth
+python test_scores.py
+python evaluate.py --help
 ```
 
-Read `mIoU` from the MMSegmentation validation summary. The command uses
-the final epoch for a fixed comparison; original paper checkpoint selection
-has not been verified. The archived configs both specify **21 head logits**
-with Cityscapes dataset metadata (19 train classes). This unusual setting is
-preserved, not corrected to 19. Check label conventions and evaluation
-behavior before comparing against other protocols.
+## Run
 
-## Recipe and provenance
+Both commands run all four protocols independently. Each uses the same seed
+and initializes from the specified encoder, never from a preceding task.
 
-- Both runs use [cityscapes.py](cityscapes.py) with
-  the 518 × 518 crop, random resize/flip and photometric augmentation,
-  batch size 128, SGD (0.01, momentum 0.9, weight decay 0.0005), polynomial
-  schedule, 300 epochs and validation every 20 epochs. Inference uses
-  sliding windows with stride 259. The original batch is memory-intensive;
-  `--batch-size 2` is a smoke-test setting, not the original recipe.
-- [probe.py](probe.py) specializes the original
-  [DINOv2_mmseg](https://github.com/zshn25/DINOv2_mmseg/tree/47bb0761429d4b3ae69b1ca3d04746a4ff82cdd6)
-  integration (Zeeshan Khan Suri, Denso ADAS Engineering Services GmbH,
-  Apache-2.0) to ViT-B/14. The frozen encoder returns blocks 8–11
-  (zero-based); a batch norm and linear classifier use only block 11,
-  as in [DINOv2 BNHead](https://github.com/facebookresearch/dinov2/blob/e1277af2ba9496fbadf7aec6eba56e8d882d1e35/dinov2/eval/segmentation/models/decode_heads/linear_head.py).
-  We use MMEngine's runner directly, set seed 0 by default, omit optional
-  test-time augmentation, disable external logging and image rendering,
-  and retain only the latest periodic checkpoint.
+```bash
+python evaluate.py --root "$DATA" --encoder dinov2 --checkpoint "$BASE" --output runs/dinov2
+python evaluate.py --root "$DATA" --encoder lacd --checkpoint "$CD" --output runs/lacd
+```
+
+| `--task` | Training labels | Cameras | Keyframes per batch | Learning rate |
+| --- | --- | --- | ---: | ---: |
+| `seg-lp` | 100% | All six | 4 | 0.0005 |
+| `seg-ft` | 1% | All six | 4 | 0.00001 |
+| `depth-lp` | 100% | Front | 16 | 0.01 |
+| `depth-ft` | 100% | Front | 16 | 0.00002 |
+
+To run just one protocol, append `--task` with its name. Use a different
+output directory per encoder and seed. Each task saves `last.pt` after
+each epoch and `scores.json` after epoch 10. To continue an interrupted
+run, repeat the same command with `--resume`. To re-evaluate a completed
+task without training, add `--eval-only`; this writes `recomputed.json`.
+
+```bash
+python evaluate.py --root "$DATA" --encoder lacd --checkpoint "$CD" \
+  --output runs/lacd --task depth-ft --eval-only
+```
+
+## Reference results
+
+Published values for the nuScenes columns only. Compare the final epoch
+against the same encoder, protocol and split. The new implementation has
+not yet been verified against the published scores.
+
+| Metric | Task | Encoder | Full | Day-clear | Day-rain | Night |
+| --- | --- | --- | ---: | ---: | ---: | ---: |
+| mIoU (%) ↑ | seg-lp | DINOv2 | 52.3 | 53.3 | 50.1 | 33.8 |
+| | | + CD | 55.5 | 56.6 | 54.7 | 37.4 |
+| mIoU (%) ↑ | seg-ft | DINOv2 | 39.0 | 40.5 | 38.1 | 24.5 |
+| | | + CD | 39.8 | 41.1 | 38.5 | 26.5 |
+| RMSE (m) ↓ | depth-lp | DINOv2 | 8.01 | 7.86 | 8.26 | 8.76 |
+| | | + CD | 7.18 | 7.01 | 7.19 | 8.28 |
+| RMSE (m) ↓ | depth-ft | DINOv2 | 5.46 | 5.20 | 5.62 | 6.87 |
+| | | + CD | 5.42 | 5.17 | 5.58 | 6.76 |
+
+## Protocol
+
+- [Data and projection](data.py): use 28,130 training keyframes, or every 100th
+  training scene in the original metadata order for 1% FT (7 scenes, 283
+  keyframes). Group validation scenes by description: night first, then rain,
+  otherwise clear. The subsets contain 602, 968 and 4,449 keyframes respectively.
+  Transform LiDAR returns into each camera frame and project those with Z > 1 m.
+- [Readout](readout.py): train for 10 epochs with AdamW, weight decay 0.0001,
+  cosine decay and seed 0. Use random resized crops and horizontal flips for
+  training, resize only for validation (224 × 448). Apply a 1 × 1 convolution to
+  the last block's pre-normalization patch features, then bilinearly upsample.
+- [Scoring](scores.py): pool points within each split. Full is computed from
+  pooled counts, not the average of the three subset metrics. Segmentation
+  uses cross-entropy plus [Lovász-Softmax](https://arxiv.org/abs/1705.08790)
+  on non-void points. `miou` is the 16-class validation score, ignoring label 0
+  and suppressing the void prediction. Empty unions count as 1 as in SLidR.
+  `diagnostic_allow_void` is a separate comparison that permits void predictions.
+  Depth uses camera-frame Z in metres, MSE for training and point-pooled
+  `rmse` for evaluation.
