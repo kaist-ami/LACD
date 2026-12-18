@@ -27,13 +27,15 @@ Datasets and weights are not bundled.
 
 ## DINOv3 results
 
-[Table X](https://doi.org/10.1109/LRA.2026.3717193) reports single-run results for **DINOv3 ViT-H+/16** before and after collaborative distillation. The commands above cover DINOv2 ViT-B/14 only.
+[Table X](https://doi.org/10.1109/LRA.2026.3717193) reports single-run results for **DINOv3 ViT-H+/16** before and after collaborative distillation. These are paper values, not measurements from the [reconstructed DINOv3 training and evaluation pipeline](table_x/README.md).
 
 | Task | Dataset | DINOv3 | + CD |
 | --- | --- | ---: | ---: |
 | 2D semantic segmentation · mIoU (%) ↑ | nuScenes | 64.5 | 65.4 |
 | | nuImages | 83.7 | 84.2 |
 | Monocular depth · RMSE (m) ↓ | nuScenes | 5.21 | 5.20 |
+
+See [Table X setup](table_x/README.md#setup) for the separate environment, official weights, two training stages and three linear probes. End-to-end reproduction is pending.
 
 ## Minimal example
 

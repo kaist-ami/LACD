@@ -69,8 +69,8 @@ python evaluate.py --root "$DATA" --encoder lacd --checkpoint "$CD" \
 
 Compare the final epoch with the published DINOv2 ViT-B/14 scores below
 using the same encoder, protocol and nuScenes split. The new implementation
-has not yet been verified against these scores. The [DINOv3 results from Table X](../README.md#dinov3-results)
-are for reference only.
+has not yet been verified against these scores. For DINOv3, use the separate
+[Table X pipeline](../table_x/README.md).
 
 | Metric | Task | Encoder | Full | Day-clear | Day-rain | Night |
 | --- | --- | --- | ---: | ---: | ---: | ---: |

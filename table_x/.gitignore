@@ -1,0 +1,12 @@
+__pycache__/
+dinov3/
+ScaLR/
+weights/
+runs/
+metadata/
+*.pt
+*.pth
+*.safetensors
+*.jsonl
+*.npy
+*.npz

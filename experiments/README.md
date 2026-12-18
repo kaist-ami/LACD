@@ -4,6 +4,8 @@ The [patch](lacd.patch) trains WaffleIron and DINOv2 in two stages using one
 ScaLR checkout. It switches the teacher and student while retaining ScaLR's
 calibrated matching, optimizer, scheduler and distributed training.
 
+For DINOv3 ViT-H+/16, follow the [separate Table X instructions](../table_x/README.md).
+
 ## Setup
 
 Run **from this directory** on Linux x86-64 with a CUDA 12.8-compatible driver.
