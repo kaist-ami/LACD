@@ -29,6 +29,14 @@ python test_scores.py
 python evaluate.py --help
 ```
 
+To check real samples before a full run, use the CPU preflight below. It verifies the train and validation splits, runs one training sample per protocol and checks one validation sample per weather group. It does not train a model or write scores.
+
+```bash
+python check.py --root "$DATA" --checkpoint "$BASE"
+# After both training stages:
+python check.py --root "$DATA" --encoder lacd --checkpoint "$CD"
+```
+
 ## Run
 
 Both commands run all four protocols independently. Each uses the same seed

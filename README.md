@@ -20,7 +20,7 @@ Compare the original DINOv2 ViT-B/14 with the image encoder after collaborative 
 | | 100% fine-tuning | 5.46 | 5.42 |
 
 1. [Set up and train](experiments/README.md) with the [Conda environment](experiments/environment.yml). Use `--backbone base` in both stages.
-2. [Run the nuScenes evaluations](evaluation/README.md) in the same environment. Each protocol starts from the original DINOv2 weights or a completed Stage 2 checkpoint.
+2. [Check the inputs and run the nuScenes evaluations](evaluation/README.md) in the same environment. The [CPU preflight](evaluation/check.py) tests all four protocols on real samples using DINOv2 or the completed Stage 2 encoder.
 3. [Compare the results](evaluation/README.md#reference-results) on the full validation set and its clear daytime, rainy daytime and night subsets.
 
 The release covers these ViT-B/14 experiments. Datasets and weights are not bundled.

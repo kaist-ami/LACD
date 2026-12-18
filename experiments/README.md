@@ -12,6 +12,9 @@ This [Conda recipe](environment.yml) instead targets the stack used for our
 Blackwell checks (Python 3.11, PyTorch 2.8.0, torchvision 0.23.0, NumPy 1.26.4).
 It installs the pinned WaffleIron revision and [training dependencies](requirements.txt).
 It is a reconstruction, not an export of the original environment.
+Both distillation stages use antialiased tensor resizing, matching torchvision
+0.23. The older 0.12 recipe used a different default. The downstream evaluation
+retains its original non-antialiased resizing.
 
 ```bash
 conda env create -f environment.yml
@@ -44,6 +47,8 @@ export DATA=/path/to/nuscenes
 export META="$PWD/metadata"
 python prepare_nuscenes.py "$DATA" "$META"
 ```
+
+If you link to existing metadata that includes `panoptic.json` or `lidarseg.json`, also link the corresponding label directories. The devkit checks them even when a task does not use those labels.
 
 Run once with a new output directory. The generator uses the official
 training scene list, sorts scene names, follows keyframes and saves local
@@ -89,6 +94,8 @@ Stage 1 anchor for full training.
 ## Train
 
 Keep the same shell, working directory and backbone for both launches.
+Wait for Stage 1 to finish: `ckpt_last.pth` is updated after **every** epoch.
+Full Stage 2 requires the final Stage 1 weights (epoch 49, stored as index 48).
 Example for two visible GPUs and ViT-B/14, matching the downstream evaluation:
 
 ```bash
