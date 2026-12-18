@@ -1,4 +1,4 @@
-"""Local-only DINOv3 ViT-H+/16 adapter for the Table X reconstruction."""
+"""DINOv3 ViT-H+/16 adapter for local checkpoints."""
 
 from collections.abc import Mapping
 from pathlib import Path

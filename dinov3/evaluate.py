@@ -1,4 +1,4 @@
-"""Table X reconstruction: frozen DINOv3 ViT-H+/16 linear probes, with or without CD."""
+"""Evaluate frozen DINOv3 ViT-H+/16 features before or after distillation."""
 import argparse
 import json
 import random
@@ -14,7 +14,7 @@ from torch.utils.data import DataLoader, Subset
 from torchvision.transforms import Normalize
 from v3_model import CHANNELS, PATCH_SIZE, REVISION, build_encoder, patch_grid
 
-# Reuse the same projected points, losses and scoring rules as Tables I and II.
+# Share the nuScenes projection, losses and metrics with DINOv2.
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "evaluation"))
 from data import SIZE, ProjectedFrames, collate
 from readout import loss_for, project

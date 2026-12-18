@@ -1,22 +1,17 @@
-# LA-CD • two-stage nuScenes training
+# DINOv2 training on nuScenes
 
 The [patch](lacd.patch) trains WaffleIron and DINOv2 in two stages using one
 ScaLR checkout. It switches the teacher and student while retaining ScaLR's
 calibrated matching, optimizer, scheduler and distributed training.
 
-For DINOv3 ViT-H+/16, follow the [separate Table X instructions](../table_x/README.md).
+For ViT-H+/16, see [DINOv3 training](../dinov3/README.md).
 
 ## Setup
 
 Run **from this directory** on Linux x86-64 with a CUDA 12.8-compatible driver.
-The archived ScaLR Conda environment used PyTorch 1.11 and CUDA 11.3.
-This [Conda recipe](environment.yml) instead targets the stack used for our
-Blackwell checks (Python 3.11, PyTorch 2.8.0, torchvision 0.23.0, NumPy 1.26.4).
-It installs the pinned WaffleIron revision and [training dependencies](requirements.txt).
-It is a reconstruction, not an export of the original environment.
-Both distillation stages use antialiased tensor resizing, matching torchvision
-0.23. The older 0.12 recipe used a different default. The downstream evaluation
-retains its original non-antialiased resizing.
+The [Conda environment](environment.yml) pins Python 3.11, PyTorch 2.8.0,
+torchvision 0.23.0, NumPy 1.26.4, WaffleIron and the [training dependencies](requirements.txt).
+Both training stages use antialiased resizing. Downstream evaluation disables it.
 
 ```bash
 conda env create -f environment.yml
@@ -65,10 +60,7 @@ keyframe. Scene descriptions are matched case-insensitively.
 | `stage1-dry-day.yaml` | Exclude “night” and “rain” | 19,685 | None |
 | `stage2.yaml` | Full train | 28,130 | None |
 
-Use `stage1.yaml` for the [paper](https://arxiv.org/abs/2602.12524) recipe.
-The two alternative Stage 1 configurations disable point augmentation.
-Of the Stage 1 options, only `stage1-day.yaml` includes rainy daytime scenes. The exact mapping
-between historical runs and published results remains unverified.
+Use `stage1.yaml` and `stage2.yaml` for the default training schedule.
 
 ## Two-step smoke check (optional)
 
@@ -115,8 +107,7 @@ python ScaLR/distill.py --config configs/stage2.yaml --backbone "$ARCH" \
 
 - Set `ARCH` to `small`, `base`, `large` or `giant` for non-register DINOv2
   S/B/L/g models (384/768/1024/1536 channels). Use a distinct run directory for
-  every backbone and split. The example seed and precision are choices, not
-  verified historical flags. Only use locally generated or trusted checkpoints.
+  every backbone and split. Only use locally generated or trusted checkpoints.
 - Stage 1 freezes the pretrained image teacher and trains WaffleIron-768 plus
   its pointwise projection for 49 epochs. Stage 2 reloads the **entire**
   projected point model, freezes it and updates the image encoder for one epoch.
@@ -135,16 +126,5 @@ python ScaLR/distill.py --config configs/stage2.yaml --backbone "$ARCH" \
 
 Next: [evaluate ViT-B/14 on nuScenes segmentation and depth](../evaluation/README.md).
 
-## Validation and scope
-
-We checked both stages on nuScenes with ViT-B/14 and WaffleIron-768 using
-PyTorch 2.8.0+cu128 on RTX PRO 6000 Blackwell GPUs. A single GPU ran two
-batches per stage in FP32. Two GPUs ran four batches per stage in distributed
-mixed precision with global batches of 8 and 32. We checked that Stage 2
-loaded the Stage 1 weights, student tensors were finite and the image weights
-changed. For this two-GPU layout use two visible devices, `ARCH=base` and
-`--workers 4` with the distributed commands above.
-
-These are execution checks, not a full benchmark. The patch omits other
-encoders, auxiliary heads and corruption ablations. Historical scene ordering,
-seeds, CUDA software and the publication scores have not been verified.
+This recipe uses a newer CUDA stack than the original experiments.
+Scene order, seeds and resizing defaults may differ.

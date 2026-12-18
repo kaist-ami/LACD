@@ -1,28 +1,20 @@
-# Table X · DINOv3 ViT-H+/16
+# DINOv3 ViT-H+/16 training and evaluation
 
-Train the LiDAR anchor, distill back into the image encoder, then compare
-the original and adapted encoders on nuScenes and nuImages. The [paper
-scores](../README.md#dinov3-results) are single-run references, **not**
-measurements from this implementation.
-
-This is a reconstruction. The paper and archived code establish the model
-family and two-stage procedure, but the complete H+ run configuration was
-not recovered. We use the [DINOv2 recipe](../experiments/README.md) for
-the splits and schedule, and frozen linear probes for Table X. The precise
-feature choice, training order, seeds and probe settings have not been
-verified against the original H+ run.
+Compare frozen DINOv3 features before and after collaborative distillation
+on nuScenes and nuImages. This reconstruction uses the [DINOv2 splits and schedule](../experiments/README.md).
+The original training and probe settings may differ.
 
 ## Setup
 
-Start in `table_x/` on Linux x86-64. This creates a separate environment
+Start in `dinov3/` on Linux x86-64. This creates a separate environment
 from the [same pinned dependencies](../experiments/environment.yml)
 (Python 3.11, PyTorch 2.8, CUDA 12.8). Use fresh checkouts in this directory.
 
 ```bash
 cd ../experiments
-conda env create --name lacd-table-x -f environment.yml
-cd ../table_x
-conda activate lacd-table-x
+conda env create --name lacd-dinov3 -f environment.yml
+cd ../dinov3
+conda activate lacd-dinov3
 python -m pip check
 git clone https://github.com/valeoai/ScaLR.git
 git -C ScaLR switch --detach 044bde447a4b2f2a82d3bab9f05a1eae3dec3e46
@@ -47,7 +39,7 @@ and the original licenses of ScaLR, WaffleIron and the datasets.
   [keyframes, metadata and lidarseg](../experiments/README.md#build-training-splits).
 - [nuImages](https://www.nuscenes.org/nuimages) v1.0-train and v1.0-val:
   `samples/`, `v1.0-train/` and `v1.0-val/` under one root. Masks come from
-  official annotations. No private split files or precomputed PNGs are needed.
+  official annotations.
 
 ```bash
 export DATA=/path/to/nuscenes
@@ -134,6 +126,6 @@ rules](../evaluation/README.md#protocol) and pool nuImages pixels across
 instead of concatenating day and night lists.
 
 Compare `miou.full` or `rmse.full` in each `<output>/<task>/scores.json` with
-the [published results](../README.md#dinov3-results). The accompanying
+the [published results](../README.md#paper-results). The accompanying
 `head.pt` contains the linear head, not the encoder. Do not use the
 alternate void diagnostic as the primary score.

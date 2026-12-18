@@ -1,4 +1,4 @@
-"""Point-pooled nuScenes validation metrics for Tables I and II."""
+"""Point-pooled nuScenes segmentation and depth metrics."""
 
 import math
 

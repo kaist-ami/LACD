@@ -1,4 +1,4 @@
-"""Run the nuScenes ViT-B/14 readouts in Tables I and II."""
+"""Evaluate DINOv2 ViT-B/14 on nuScenes segmentation and depth."""
 import argparse
 import json
 import random

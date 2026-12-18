@@ -1,4 +1,4 @@
-"""CPU checks for the Table X probes. No checkpoints or datasets required."""
+"""CPU checks for DINOv3 linear probes without checkpoints or datasets."""
 import io
 import json
 import unittest
@@ -50,7 +50,7 @@ def dense_rows():
     return [(image, labels), (image, labeled)]
 
 
-class TestTableX(unittest.TestCase):
+class TestDinoV3Probes(unittest.TestCase):
     def test_frozen_head_only(self):
         model = ev.Probe(ToyEncoder(), 1).train()
         self.assertFalse(model.encoder.training)

@@ -1,6 +1,6 @@
-# nuScenes evaluation · ViT-B/14
+# DINOv2 ViT-B/14 evaluation on nuScenes
 
-Run the four in-domain protocols from [Tables I and II](https://doi.org/10.1109/LRA.2026.3717193).
+Evaluate semantic segmentation and monocular depth with linear probing and fine-tuning.
 Each run fits a fresh task head and scores all 6,019 validation keyframes. **LP**
 freezes the backbone; **FT** updates both the backbone and the head.
 
@@ -67,10 +67,9 @@ python evaluate.py --root "$DATA" --encoder lacd --checkpoint "$CD" \
 
 ## Reference results
 
-Compare the final epoch with the published DINOv2 ViT-B/14 scores below
-using the same encoder, protocol and nuScenes split. The new implementation
-has not yet been verified against these scores. For DINOv3, use the separate
-[Table X pipeline](../table_x/README.md).
+Compare the final epoch with the [published scores](https://doi.org/10.1109/LRA.2026.3717193)
+for the same encoder, protocol and nuScenes split. For DINOv3, see the
+[linear probes](../dinov3/README.md#evaluate).
 
 | Metric | Task | Encoder | Full | Day-clear | Day-rain | Night |
 | --- | --- | --- | ---: | ---: | ---: | ---: |
