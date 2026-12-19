@@ -88,7 +88,9 @@ for the same encoder, protocol and nuScenes split. For DINOv3, see the
   pooled counts, not the average of the three subset metrics. Segmentation
   uses cross-entropy plus [Lovász-Softmax](https://arxiv.org/abs/1705.08790)
   on non-void points. `miou` is the 16-class validation score, ignoring label 0
-  and suppressing the void prediction. Empty unions count as 1 as in SLidR.
+  and suppressing the void prediction. SLidR assigns IoU 1 to empty unions.
+  Night has no bus, construction vehicle or trailer labels. Each contributes
+  6.25 mIoU points if never predicted on a labeled point, otherwise zero.
   `diagnostic_allow_void` is a separate comparison that permits void predictions.
   Depth uses camera-frame Z in metres, MSE for training and point-pooled
   `rmse` for evaluation.

@@ -6,7 +6,7 @@ import unittest
 
 import torch
 from readout import load_encoder, loss_for
-from scores import evaluate
+from scores import _miou, evaluate
 from torch import nn
 
 
@@ -60,6 +60,13 @@ class TestScores(unittest.TestCase):
         self.assertAlmostEqual(scores["rmse"]["night"], 12)
         with self.assertRaises(ValueError):
             evaluate(nn.Identity(), [batch], [0, 1, 1], True, "cpu")
+
+    def test_empty_union(self):
+        hist = torch.zeros(17, 17, dtype=torch.long)
+        hist[1, 2] = 10
+        self.assertEqual(_miou(hist), 100 * 14 / 16)
+        hist[1, 3] = 1  # Only the previously empty class 3 changes IoU.
+        self.assertEqual(_miou(hist), 100 * 13 / 16)
 
     def test_segmentation_void(self):
         logits = torch.zeros(3, 17, 1, 2)
