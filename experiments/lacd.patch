@@ -17,7 +17,7 @@ index 41068a2..bca269c 100644
          return im, pairing_images
 
 diff --git a/datasets/nuscenes_for_scalr.py b/datasets/nuscenes_for_scalr.py
-index 9d71e9d..37cdeaa 100644
+index 9d71e9d..abf6eff 100644
 --- a/datasets/nuscenes_for_scalr.py
 +++ b/datasets/nuscenes_for_scalr.py
 @@ -13,5 +13,7 @@
@@ -35,7 +35,7 @@ index 9d71e9d..37cdeaa 100644
 +    def __init__(self, metadata, split, augment, **kwargs):
          super().__init__(**kwargs)
 
-@@ -140,12 +142,12 @@ class NuScenesDistill(ImPcDataset):
+@@ -140,12 +142,11 @@ class NuScenesDistill(ImPcDataset):
 
          # Load data
 -        self.list_keyframes = np.load(
@@ -46,10 +46,9 @@ index 9d71e9d..37cdeaa 100644
 -            allow_pickle=True,
 -        ).item()
 -        assert len(self.list_keyframes) == 28130
-+        # LA-CD: regenerate the three AMI training subsets from nuScenes metadata.
 +        with open(metadata, encoding="utf-8") as stream:
 +            self.list_keyframes = [json.loads(line) for line in stream]
-+        expected = {"day": 24745, "dry_day": 19685, "all": 28130}[split]
++        expected = {"dry_day": 19685, "all": 28130}[split]
 +        if len(self.list_keyframes) != expected:
 +            raise ValueError(f"Expected {expected} {split} keyframes, got {len(self.list_keyframes)}")
 +        if not augment:
@@ -57,7 +56,7 @@ index 9d71e9d..37cdeaa 100644
 
      def __len__(self):
 diff --git a/distill.py b/distill.py
-index bc58728..d4877db 100644
+index bc58728..7d80d13 100644
 --- a/distill.py
 +++ b/distill.py
 @@ -25,5 +25,5 @@ from utils.scheduler import WarmupCosine
@@ -98,7 +97,7 @@ index bc58728..d4877db 100644
 +    ckpt = torch.load(path, map_location="cpu", weights_only=True)
 +    if not ckpt.get("model_point"):
 +        raise ValueError("Expected a Stage 1 point model with its projection head")
-+    # All three Stage 1 recipes save their 49th epoch at zero-based index 48.
++    # The last epoch of Stage 1 has zero-based index 48.
 +    if not smoke and ("smoke_steps" in ckpt or ckpt.get("epoch") != 48):
 +        raise ValueError("Full Stage 2 requires a completed 49-epoch Stage 1 checkpoint")
 +    state = {k.removeprefix("module."): v for k, v in ckpt["model_point"].items()}
@@ -250,7 +249,7 @@ index bc58728..d4877db 100644
 -        default="nuscenes",
 -    )
 +    parser.set_defaults(dataset="nuscenes")
-+    parser.add_argument("--backbone", choices=("small", "base", "large", "giant"), default="large")
++    parser.add_argument("--backbone", choices=("small", "base", "large", "giant"), default="base")
 +    parser.add_argument("--metadata", required=True, help="Directory of generated training splits")
 +    parser.add_argument("--stage1", help="Stage 1 ckpt_last.pth (required for Stage 2)")
 +    parser.add_argument("--port", type=int, default=4444)
@@ -384,23 +383,25 @@ index 2e191a5..f82db5f 100644
 +            x.shape[0], self.embed_dim, self.f_height, self.f_width
 +        ))
 diff --git a/utils/distiller.py b/utils/distiller.py
-index c1b346c..7c0d097 100644
+index c1b346c..8b8859e 100644
 --- a/utils/distiller.py
 +++ b/utils/distiller.py
-@@ -15,4 +15,5 @@
+@@ -14,5 +14,7 @@
 
+
++import os
  import sys
 +from itertools import islice
  import torch
  import warnings
-@@ -39,4 +40,6 @@ class Distiller:
+@@ -39,4 +41,6 @@ class Distiller:
          fp16=True,
          tensorboard=True,
 +        stage=1,
 +        max_steps=None,
      ):
 
-@@ -55,4 +58,9 @@ class Distiller:
+@@ -55,4 +59,9 @@ class Distiller:
          self.model_point = model_point
          self.model_image = model_image
 +        # LA-CD: switch student, preserving the point projection head.
@@ -410,7 +411,7 @@ index c1b346c..7c0d097 100644
 +        self.student_key = "model_point" if stage == 1 else "model_image"
          self.rank = rank
          self.world_size = world_size
-@@ -99,6 +107,6 @@ class Distiller:
+@@ -99,6 +108,6 @@ class Distiller:
          loader = self.loader_train
          writer = self.writer_train
 -        model_image = self.model_image.eval()
@@ -419,7 +420,7 @@ index c1b346c..7c0d097 100644
 +        model_point = self.model_point.train(self.stage == 1)
          if self.rank == 0 or self.rank is None:
              print("\nTraining: %d/%d epochs" % (self.current_epoch, self.max_epoch))
-@@ -107,13 +115,18 @@ class Distiller:
+@@ -107,13 +116,18 @@ class Distiller:
 
          # Log frequency
 -        print_freq = np.max((len(loader) // 10, 1))
@@ -440,7 +441,7 @@ index c1b346c..7c0d097 100644
 +            loader = tqdm(loader, total=steps, bar_format=bar_format)
          for it, batch in enumerate(loader):
 
-@@ -145,8 +158,10 @@ class Distiller:
+@@ -145,8 +159,10 @@ class Distiller:
                  q = F.normalize(torch.cat(q, dim=0), p=2, dim=1)
                  loss = torch.norm(k.transpose(1, 0) - q, dim=1, p=2).mean()
 +            if self.max_steps and not torch.isfinite(loss):
@@ -452,7 +453,7 @@ index c1b346c..7c0d097 100644
 +            if it % print_freq == print_freq - 1 or it == steps - 1:
                  # Gather scores
                  if self.train_sampler is not None:
-@@ -160,7 +175,7 @@ class Distiller:
+@@ -160,7 +176,7 @@ class Distiller:
                      self.print_log(running_loss_reduced)
                      # Save in tensorboard
 -                    if (writer is not None) and (it == len(loader) - 1):
@@ -463,7 +464,7 @@ index c1b346c..7c0d097 100644
 +                        step = self.current_epoch * steps + it
                          writer.add_scalar(header + "/loss", running_loss_reduced, step)
                          writer.add_scalar(
-@@ -186,6 +201,7 @@ class Distiller:
+@@ -186,6 +202,7 @@ class Distiller:
              filename,
              map_location=f"cuda:{rank}",
 +            weights_only=True,
@@ -472,17 +473,18 @@ index c1b346c..7c0d097 100644
 +        self.student.load_state_dict(ckpt[self.student_key])
          if ckpt.get("optim") is None:
              warnings.warn("Optimizer state not available")
-@@ -212,5 +228,5 @@ class Distiller:
+@@ -212,5 +229,5 @@ class Distiller:
              dict_to_save = {
                  "epoch": self.current_epoch,
 -                "model_point": self.model_point.state_dict(),
 +                self.student_key: self.student.state_dict(),
                  "optim": self.optim.state_dict(),
                  "scheduler": self.scheduler.state_dict()
-@@ -219,5 +235,12 @@ class Distiller:
+@@ -219,6 +236,14 @@ class Distiller:
                  "scaler": self.scaler.state_dict() if self.fp16 else None,
              }
 -            filename = self.path_to_ckpt + "/ckpt_last.pth"
+-            torch.save(dict_to_save, filename)
 +            if self.max_steps:
 +                dict_to_save = {
 +                    self.student_key: dict_to_save[self.student_key],
@@ -491,9 +493,11 @@ index c1b346c..7c0d097 100644
 +                filename = self.path_to_ckpt + "/ckpt_smoke.pth"
 +            else:
 +                filename = self.path_to_ckpt + "/ckpt_last.pth"
-             torch.save(dict_to_save, filename)
++            torch.save(dict_to_save, filename + ".tmp")
++            os.replace(filename + ".tmp", filename)
 
-@@ -226,4 +249,6 @@ class Distiller:
+     def train(self):
+@@ -226,4 +251,6 @@ class Distiller:
              self.one_epoch()
              self.save_state()
 +            if self.max_steps:

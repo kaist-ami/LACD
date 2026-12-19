@@ -1,12 +1,11 @@
 """DINOv3 ViT-H+/16 adapter for local checkpoints."""
 
-from collections.abc import Mapping
-from pathlib import Path
 import subprocess
 import sys
+from collections.abc import Mapping
+from pathlib import Path
 
 import torch
-
 
 REVISION = "ffb4bb89c6558ca3244655c25a3955d01788b732"
 CHANNELS = 1280

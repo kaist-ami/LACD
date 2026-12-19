@@ -15,11 +15,15 @@ LA-CD uses LiDAR to improve image features in adverse weather while preserving p
 | DINOv2 ViT-B/14 | [Setup and training](experiments/README.md) · [nuScenes evaluation](evaluation/README.md) |
 | DINOv3 ViT-H+/16 | [Setup and training](dinov3/README.md) · [nuScenes and nuImages evaluation](dinov3/README.md#evaluate) |
 
-[Minimal PyTorch example](example.py) · [Two-stage objective](lacd.py)
+```bash
+git clone https://github.com/kaist-ami/LACD.git
+cd LACD
+bash setup.sh  # or: bash setup.sh dinov3
+```
 
 ## Paper results
 
-The scores below compare each pretrained encoder with the same encoder after collaborative distillation (+ CD).
+**+ CD** denotes the same backbone after collaborative distillation.
 
 ### DINOv2 ViT-B/14 on nuScenes
 
@@ -41,8 +45,6 @@ The scores below compare each pretrained encoder with the same encoder after col
 | Monocular depth · RMSE (m) ↓ | nuScenes | 5.21 | 5.20 |
 
 ## Citation
-
-Please cite the published RA-L article:
 
 ```bibtex
 @article{jo2026lidar,

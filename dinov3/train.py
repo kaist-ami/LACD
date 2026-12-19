@@ -11,7 +11,6 @@ import yaml
 from torch import nn
 from torch.nn.parallel import DistributedDataParallel
 from torchvision.transforms import Normalize
-
 from v3_model import CHANNELS, REVISION, build_encoder, patch_grid
 
 EXPERIMENTS = Path(__file__).resolve().parents[1] / "experiments"

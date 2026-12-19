@@ -6,23 +6,13 @@ The original training and probe settings may differ.
 
 ## Setup
 
-Start in `dinov3/` on Linux x86-64. This creates a separate environment
-from the [same pinned dependencies](../experiments/environment.yml)
-(Python 3.11, PyTorch 2.8, CUDA 12.8). Use fresh checkouts in this directory.
+Use Linux x86-64, Git, Conda and a CUDA 12.8-compatible driver.
+Start at the repository root with a fresh checkout.
 
 ```bash
-cd ../experiments
-conda env create --name lacd-dinov3 -f environment.yml
-cd ../dinov3
+bash setup.sh dinov3
 conda activate lacd-dinov3
-python -m pip check
-git clone https://github.com/valeoai/ScaLR.git
-git -C ScaLR switch --detach 044bde447a4b2f2a82d3bab9f05a1eae3dec3e46
-git -C ScaLR apply --check ../../experiments/lacd.patch
-git -C ScaLR apply ../../experiments/lacd.patch
-git clone https://github.com/facebookresearch/dinov3.git
-git -C dinov3 switch --detach ffb4bb89c6558ca3244655c25a3955d01788b732
-python -m unittest discover -v
+cd dinov3
 ```
 
 The tests use CPU fixtures. They do not download data or validate paper

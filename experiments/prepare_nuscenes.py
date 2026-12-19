@@ -7,17 +7,14 @@ from pathlib import Path
 
 CAMERAS = ("CAM_FRONT", "CAM_FRONT_RIGHT", "CAM_BACK_RIGHT", "CAM_BACK",
            "CAM_BACK_LEFT", "CAM_FRONT_LEFT")
-COUNTS = {"all": 28130, "day": 24745, "dry_day": 19685}
+COUNTS = {"all": 28130, "dry_day": 19685}
 
 
 def subsets(description):
-    """The archived day split includes rainy daytime scenes."""
     description = description.lower()
     yield "all"
-    if "night" not in description:
-        yield "day"
-        if "rain" not in description:
-            yield "dry_day"
+    if "night" not in description and "rain" not in description:
+        yield "dry_day"
 
 
 def frame_record(nusc, sample):

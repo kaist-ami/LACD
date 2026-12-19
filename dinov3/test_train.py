@@ -5,10 +5,8 @@ from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from unittest.mock import patch
 
-import torch
-from torch import nn
-
 import train
+from torch import nn
 
 
 def args_for(root, stage):

@@ -1,130 +1,56 @@
 # DINOv2 training on nuScenes
 
-The [patch](lacd.patch) trains WaffleIron and DINOv2 in two stages using one
-ScaLR checkout. It switches the teacher and student while retaining ScaLR's
-calibrated matching, optimizer, scheduler and distributed training.
-
-For ViT-H+/16, see [DINOv3 training](../dinov3/README.md).
-
 ## Setup
 
-Run **from this directory** on Linux x86-64 with a CUDA 12.8-compatible driver.
-The [Conda environment](environment.yml) pins Python 3.11, PyTorch 2.8.0,
-torchvision 0.23.0, NumPy 1.26.4, WaffleIron and the [training dependencies](requirements.txt).
-Both training stages use antialiased resizing. Downstream evaluation disables it.
-
-```bash
-conda env create -f environment.yml
-conda activate lacd-train
-python -m pip check
-git clone https://github.com/valeoai/ScaLR.git
-git -C ScaLR checkout --detach 044bde447a4b2f2a82d3bab9f05a1eae3dec3e46
-git -C ScaLR apply --check ../lacd.patch
-git -C ScaLR apply ../lacd.patch
-python ScaLR/distill.py --help
-```
-
-Use a fresh clone and apply the patch once. Keep upstream notices and licenses
-when using [ScaLR](https://github.com/valeoai/ScaLR),
-[WaffleIron](https://github.com/valeoai/WaffleIron) and
-[DINOv2](https://github.com/facebookresearch/dinov2). No weights or dataset
-records are included. The first training launch retrieves official DINOv2
-weights through ScaLR. To pre-cache them, put the corresponding unmodified
-file (e.g. `dinov2_vitb14_pretrain.pth`) in `dinov2_weights/` before launch.
+Use Linux x86-64, Git, Conda and a CUDA 12.8-compatible driver. From the repository root run `bash setup.sh` once. This creates [lacd-train](environment.yml) and applies the [LA-CD patch](lacd.patch) to a pinned [ScaLR](https://github.com/valeoai/ScaLR/tree/044bde447a4b2f2a82d3bab9f05a1eae3dec3e46) checkout. For DINOv3 use the [ViT-H+/16 guide](../dinov3/README.md).
 
 ## Build training splits
 
-Obtain [nuScenes v1.0-trainval](https://www.nuscenes.org/nuscenes) under
-its terms. `DATA` should contain `v1.0-trainval/`, `maps/`, `samples/LIDAR_TOP/`
-and the six `samples/CAM_*/` folders. Pretraining does not use lidarseg labels.
-The [downstream segmentation evaluation](../evaluation/README.md) requires them.
+Use [nuScenes v1.0-trainval](https://www.nuscenes.org/nuscenes) with metadata, maps, LiDAR keyframes and all six camera folders. No sweeps are needed. Install lidarseg for segmentation. Include the corresponding labels if your metadata contains `panoptic.json` or `lidarseg.json`.
 
 ```bash
-export DATA=/path/to/nuscenes
+conda activate lacd-train
+cd experiments
+export DATA=/data/nuscenes
 export META="$PWD/metadata"
+export RUN="$PWD/runs/vitb14"
 python prepare_nuscenes.py "$DATA" "$META"
 ```
 
-If you link to existing metadata that includes `panoptic.json` or `lidarseg.json`, also link the corresponding label directories. The devkit checks them even when a task does not use those labels.
+Generate the splits once. Each keyframe contributes one sampled camera view.
 
-Run once with a new output directory. The generator uses the official
-training scene list, sorts scene names, follows keyframes and saves local
-JSONL files with image/LiDAR filenames, calibration and poses.
-The counts below are keyframes, not camera images. One camera is sampled per
-keyframe. Scene descriptions are matched case-insensitively.
-
-| Config | Subset | Keyframes | Point augmentation |
-|---|---|---:|---|
-| `stage1.yaml` | Exclude “night” and “rain” | 19,685 | z rotation and random x/y flip |
-| `stage1-day.yaml` | Exclude “night” only | 24,745 | None |
-| `stage1-dry-day.yaml` | Exclude “night” and “rain” | 19,685 | None |
-| `stage2.yaml` | Full train | 28,130 | None |
-
-Use `stage1.yaml` and `stage2.yaml` for the default training schedule.
-
-## Two-step smoke check (optional)
-
-Use the same `DATA` and `META` as above. This exercises both training loops on
-real nuScenes samples without launching the full schedule. Pick a fresh,
-dedicated directory and one visible CUDA GPU:
-
-```bash
-export CHECK="$PWD/runs/smoke-small"
-python ScaLR/distill.py --config configs/stage1.yaml --backbone small \
-  --path_dataset "$DATA" --metadata "$META" --log_path "$CHECK/stage1" \
-  --gpu 0 --batch-size 2 --workers 2 --max-steps 2 --seed 0
-python ScaLR/distill.py --config configs/stage2.yaml --backbone small \
-  --stage1 "$CHECK/stage1/ckpt_smoke.pth" --path_dataset "$DATA" --metadata "$META" \
-  --log_path "$CHECK/stage2" --gpu 0 --batch-size 2 --workers 2 --max-steps 2 --seed 0
-```
-
-`--max-steps N` processes N batches of the first epoch, retaining the full
-loader-based LR schedule (the first warmup step has zero LR). Choose at least
-two batches to exercise a nonzero LR. Reduce `--batch-size` to 1 if needed;
-`--workers 0` loads data in the main process. Smoke runs write only student
-weights and a step marker in `ckpt_smoke.pth`. They cannot resume or supply a
-Stage 1 anchor for full training.
+| Stage | Student | Training split | Epochs | Global batch |
+| --- | --- | --- | ---: | ---: |
+| [Image → LiDAR](configs/stage1.yaml) | WaffleIron-768 + projection | 19,685 clear daytime frames | 49 | 8 |
+| [LiDAR → image](configs/stage2.yaml) | DINOv2 ViT-B/14 | All 28,130 frames | 1 | 32 |
 
 ## Train
 
-Keep the same shell, working directory and backbone for both launches.
-Wait for Stage 1 to finish: `ckpt_last.pth` is updated after **every** epoch.
-Full Stage 2 requires the final Stage 1 weights (epoch 49, stored as index 48).
-Example for two visible GPUs and ViT-B/14, matching the downstream evaluation:
+Use Bash in `experiments/`. ScaLR downloads the official DINOv2 weights on first use. Alternatively, put the original `dinov2_vitb14_pretrain.pth` in `dinov2_weights/`.
 
 ```bash
 export CUDA_VISIBLE_DEVICES=0,1
-export ARCH=base
-export RUN="$PWD/runs/vitb14-paper"
-python ScaLR/distill.py --config configs/stage1.yaml --backbone "$ARCH" \
-  --path_dataset "$DATA" --metadata "$META" --log_path "$RUN/stage1" \
-  --multiprocessing-distributed --workers 4 --fp16 --seed 0
-
-python ScaLR/distill.py --config configs/stage2.yaml --backbone "$ARCH" \
-  --stage1 "$RUN/stage1/ckpt_last.pth" --path_dataset "$DATA" --metadata "$META" \
-  --log_path "$RUN/stage2" --multiprocessing-distributed --workers 4 --fp16 --seed 0
+args=(--path_dataset "$DATA" --metadata "$META" --backbone base
+      --multiprocessing-distributed --workers 4 --fp16 --seed 0)
+python ScaLR/distill.py "${args[@]}" --config configs/stage1.yaml --log_path "$RUN/stage1"
+python ScaLR/distill.py "${args[@]}" --config configs/stage2.yaml --log_path "$RUN/stage2" \
+  --stage1 "$RUN/stage1/ckpt_last.pth"
 ```
 
-- Set `ARCH` to `small`, `base`, `large` or `giant` for non-register DINOv2
-  S/B/L/g models (384/768/1024/1536 channels). Use a distinct run directory for
-  every backbone and split. Only use locally generated or trusted checkpoints.
-- Stage 1 freezes the pretrained image teacher and trains WaffleIron-768 plus
-  its pointwise projection for 49 epochs. Stage 2 reloads the **entire**
-  projected point model, freezes it and updates the image encoder for one epoch.
-  Both use pre-normalization patch features, bilinear upsampling to 224×448
-  with aligned corners, and mean unsquared L2 distances between normalized
-  pixel/point pairs. There is no learned image head.
-- Global batches are 8 and 32. AdamW uses weight decay 0.03. Warmup lasts
-  3,500 and 140 iterations to peak learning rates 0.002 and 0.00002; the
-  cosine schedule ends at 0.00001. For one GPU replace
-  `--multiprocessing-distributed` with `--gpu 0`; check memory before doing so.
-- Each stage writes `recipe.yaml`, TensorBoard data and `ckpt_last.pth`.
-  To resume on the same GPU layout use the same arguments plus `--restart`.
-  For evaluation use `$RUN/stage2/ckpt_last.pth`, key `model_image` with
-  `module.encoder.` (distributed) or `encoder.` (single GPU) prefixes.
-  Stage 1 uses `model_point`, not a downstream image encoder.
+- For one GPU replace `--multiprocessing-distributed` with `--gpu 0` if both batches fit in memory.
+- Use a new run directory. To resume, repeat the interrupted stage with `--restart` and the same configuration. Stage 2 requires the final Stage 1 checkpoint (epoch index 48).
+- Both directions minimize the mean Euclidean distance between normalized matched features. Stage 1 uses rotations and flips; Stage 2 freezes the entire point model, including its projection.
 
-Next: [evaluate ViT-B/14 on nuScenes segmentation and depth](../evaluation/README.md).
+Next: [evaluate the original and distilled encoders](../evaluation/README.md) from `../evaluation`.
 
-This recipe uses a newer CUDA stack than the original experiments.
-Scene order, seeds and resizing defaults may differ.
+## Optional smoke test
+
+After preparing the splits, test both stages on one GPU without writing full checkpoints.
+
+```bash
+check=(--path_dataset "$DATA" --metadata "$META" --backbone base --gpu 0
+       --batch-size 2 --workers 2 --max-steps 2 --seed 0)
+python ScaLR/distill.py "${check[@]}" --config configs/stage1.yaml --log_path runs/smoke/stage1
+python ScaLR/distill.py "${check[@]}" --config configs/stage2.yaml --log_path runs/smoke/stage2 \
+  --stage1 runs/smoke/stage1/ckpt_smoke.pth
+```

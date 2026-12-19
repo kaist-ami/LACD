@@ -1,15 +1,14 @@
 """Check the nuScenes data, weights and four readouts on CPU without writing results."""
 import argparse
-from pathlib import Path
 import random
 import sys
+from pathlib import Path
 
 import numpy as np
 import torch
-from nuscenes.nuscenes import NuScenes
-
 from data import ProjectedFrames, collate
 from evaluate import RECIPES, VAL_COUNTS
+from nuscenes.nuscenes import NuScenes
 from readout import Readout, loss_for, project
 from scores import evaluate
 

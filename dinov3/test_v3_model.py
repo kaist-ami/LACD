@@ -5,9 +5,8 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 import torch
-from torch import nn
-
 import v3_model as v3
+from torch import nn
 
 
 class TestAdapter(unittest.TestCase):
@@ -38,13 +37,15 @@ class TestAdapter(unittest.TestCase):
             torch.testing.assert_close(v3.build_encoder(".", path).state_dict(), raw)
             for prefix in ("encoder.", "module.encoder."):
                 image = {prefix + k: v for k, v in raw.items()}
-                torch.save(dict(epoch=0, model_image=image), path)
+                torch.save({"epoch": 0, "model_image": image}, path)
                 model = v3.build_encoder(".", path, distilled=True)
                 torch.testing.assert_close(model.state_dict(), raw)
-            for invalid in (dict(epoch=1, model_image=image),
-                            dict(epoch=0, model_image=image, smoke_steps=2),
-                            dict(epoch=0, model_image={**image, "bad": torch.ones(1)}),
-                            dict(epoch=0, model_image={"encoder.bias": torch.tensor([torch.nan])})):
+            for invalid in (
+                {"epoch": 1, "model_image": image},
+                {"epoch": 0, "model_image": image, "smoke_steps": 2},
+                {"epoch": 0, "model_image": {**image, "bad": torch.ones(1)}},
+                {"epoch": 0, "model_image": {"encoder.bias": torch.tensor([torch.nan])}},
+            ):
                 torch.save(invalid, path)
                 with self.assertRaises(ValueError):
                     v3.build_encoder(".", path, distilled=True)

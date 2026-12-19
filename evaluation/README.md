@@ -6,10 +6,7 @@ freezes the backbone; **FT** updates both the backbone and the head.
 
 ## Setup
 
-Follow the [training setup](../experiments/README.md#setup), including the pinned
-ScaLR checkout and patch. Use the same `lacd-train` environment. Start **in this
-directory** (`evaluation/`) and select one CUDA GPU. If you placed ScaLR outside
-`experiments/ScaLR`, add `--scalr /path/to/ScaLR` to each evaluation command.
+Use the [training environment](../experiments/README.md#setup) and run the following commands from `evaluation/` on one GPU.
 
 - `DATA`: [nuScenes v1.0-trainval](https://www.nuscenes.org/nuscenes) with
   `v1.0-trainval/`, `maps/`, `samples/LIDAR_TOP/` and the six camera folders.
@@ -22,14 +19,12 @@ directory** (`evaluation/`) and select one CUDA GPU. If you placed ScaLR outside
 ```bash
 conda activate lacd-train
 export CUDA_VISIBLE_DEVICES=0
-export DATA=/path/to/nuscenes
+export DATA=/data/nuscenes
 export BASE=../experiments/dinov2_weights/dinov2_vitb14_pretrain.pth
-export CD=../experiments/runs/vitb14-paper/stage2/ckpt_last.pth
-python test_scores.py
-python evaluate.py --help
+export CD=../experiments/runs/vitb14/stage2/ckpt_last.pth
 ```
 
-To check real samples before a full run, use the CPU preflight below. It verifies the train and validation splits, runs one training sample per protocol and checks one validation sample per weather group. It does not train a model or write scores.
+Optional CPU checks for data splits, projections, weights and gradients:
 
 ```bash
 python check.py --root "$DATA" --checkpoint "$BASE"
@@ -54,11 +49,7 @@ python evaluate.py --root "$DATA" --encoder lacd --checkpoint "$CD" --output run
 | `depth-lp` | 100% | Front | 16 | 0.01 |
 | `depth-ft` | 100% | Front | 16 | 0.00002 |
 
-To run just one protocol, append `--task` with its name. Use a different
-output directory per encoder and seed. Each task saves `last.pt` after
-each epoch and `scores.json` after epoch 10. To continue an interrupted
-run, repeat the same command with `--resume`. To re-evaluate a completed
-task without training, add `--eval-only`; this writes `recomputed.json`.
+Select one protocol with `--task NAME`. Each task writes `last.pt` after each epoch and `scores.json` after epoch 10. Add `--resume` after an interruption, or `--eval-only` to score a final checkpoint in `recomputed.json` without training.
 
 ```bash
 python evaluate.py --root "$DATA" --encoder lacd --checkpoint "$CD" \
