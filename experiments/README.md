@@ -6,14 +6,14 @@ Use Linux x86-64, Git, Conda and a CUDA 12.8-compatible driver. From the reposit
 
 ## Build training splits
 
-Use [nuScenes v1.0-trainval](https://www.nuscenes.org/nuscenes) with metadata, maps, LiDAR keyframes and all six camera folders. No sweeps are needed. Install lidarseg for segmentation. Include the corresponding labels if your metadata contains `panoptic.json` or `lidarseg.json`.
+Place or link [nuScenes v1.0-trainval](https://www.nuscenes.org/nuscenes) at `data/nuscenes` in the repository, or set `DATA` from `experiments/`. Include metadata, maps, LiDAR keyframes and all six camera folders. No sweeps are needed. Install lidarseg for segmentation. Include the corresponding labels if your metadata contains `panoptic.json` or `lidarseg.json`.
 
 ```bash
 conda activate lacd-train
 cd experiments
-export DATA=/data/nuscenes
-export META="$PWD/metadata"
-export RUN="$PWD/runs/vitb14"
+export DATA="${DATA:-../data/nuscenes}"
+export META=./metadata
+export RUN=./runs/vitb14
 python prepare_nuscenes.py "$DATA" "$META"
 ```
 

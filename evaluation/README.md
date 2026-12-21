@@ -6,23 +6,24 @@ freezes the backbone; **FT** updates both the backbone and the head.
 
 ## Setup
 
-Use the [training environment](../experiments/README.md#setup) and run the following commands from `evaluation/` on one GPU.
+Use the [training environment](../experiments/README.md#setup) on one GPU. Run from `evaluation/`; override the paths below for your installation.
 
 - `DATA`: [nuScenes v1.0-trainval](https://www.nuscenes.org/nuscenes) with
   `v1.0-trainval/`, `maps/`, `samples/LIDAR_TOP/` and the six camera folders.
   For segmentation install lidarseg, including `v1.0-trainval/lidarseg.json`
   and `lidarseg/v1.0-trainval/`. Neither task needs sweeps.
 - `BASE`: original, non-register DINOv2 ViT-B/14 weights cached by ScaLR.
-- `CD`: your Stage 2 image checkpoint or `lacd_vitb14_nuscenes.pth` from the
-  [reproduced weights](https://github.com/kaist-ami/LACD/releases/tag/vitb14-nuscenes-v1).
+- `CD`: your Stage 2 image checkpoint. To use the
+  [reproduced weights](https://github.com/kaist-ami/LACD/releases/tag/vitb14-nuscenes-v1),
+  extract the archive into `../weights/` and set `CD=../weights/lacd_vitb14_nuscenes.pth`.
   Only load trusted weights. Do not use a Stage 1 or smoke checkpoint.
 
 ```bash
 conda activate lacd-train
 export CUDA_VISIBLE_DEVICES=0
-export DATA=/data/nuscenes
-export BASE=../experiments/dinov2_weights/dinov2_vitb14_pretrain.pth
-export CD=../experiments/runs/vitb14/stage2/ckpt_last.pth
+export DATA="${DATA:-../data/nuscenes}"
+export BASE="${BASE:-../experiments/dinov2_weights/dinov2_vitb14_pretrain.pth}"
+export CD="${CD:-../experiments/runs/vitb14/stage2/ckpt_last.pth}"
 ```
 
 Optional CPU checks for data splits, projections, weights and gradients:

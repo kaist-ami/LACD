@@ -32,11 +32,11 @@ and the original licenses of ScaLR, WaffleIron and the datasets.
   official annotations.
 
 ```bash
-export DATA=/path/to/nuscenes
-export NUIM=/path/to/nuimages
-export WEIGHTS=/path/to/dinov3_vith16plus_pretrain_lvd1689m-7c1da9a5.pth
-export META="$PWD/metadata"
-export RUN="$PWD/runs/vith16plus"
+export DATA="${DATA:-../data/nuscenes}"
+export NUIM="${NUIM:-../data/nuimages}"
+export WEIGHTS="${WEIGHTS:-../weights/dinov3_vith16plus_pretrain_lvd1689m-7c1da9a5.pth}"
+export META=./metadata
+export RUN=./runs/vith16plus
 python ../experiments/prepare_nuscenes.py "$DATA" "$META"
 ```
 
@@ -51,10 +51,10 @@ training directions and samples all three readouts with the raw encoder.
 
 ```bash
 export CUDA_VISIBLE_DEVICES=0
-export CHECK="$PWD/runs/smoke"
-train_args=(--scalr "$PWD/ScaLR" --dinov3-repo "$PWD/dinov3" --weights "$WEIGHTS"
+export CHECK=./runs/smoke
+train_args=(--scalr ./ScaLR --dinov3-repo ./dinov3 --weights "$WEIGHTS"
             --path_dataset "$DATA" --metadata "$META" --seed 0 --fp16)
-eval_args=(--dinov3-repo "$PWD/dinov3" --nuscenes "$DATA" --nuimages "$NUIM" --seed 0)
+eval_args=(--dinov3-repo ./dinov3 --nuscenes "$DATA" --nuimages "$NUIM" --seed 0)
 python train.py "${train_args[@]}" --stage 1 --gpu 0 --workers 0 --batch-size 1 \
   --max-steps 2 --log_path "$CHECK/stage1"
 python train.py "${train_args[@]}" --stage 2 --gpu 0 --workers 0 --batch-size 1 \
