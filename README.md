@@ -12,7 +12,7 @@ LA-CD uses LiDAR to improve image features in adverse weather while preserving p
 
 | Backbone | Training and evaluation |
 | --- | --- |
-| DINOv2 ViT-B/14 | [Setup and training](experiments/README.md) · [nuScenes evaluation](evaluation/README.md) |
+| DINOv2 ViT-B/14 | [Setup and training](experiments/README.md) · [nuScenes evaluation](evaluation/README.md) · [Reproduced weights](https://github.com/kaist-ami/LACD/releases/tag/vitb14-nuscenes-v1) |
 | DINOv3 ViT-H+/16 | [Setup and training](dinov3/README.md) · [nuScenes and nuImages evaluation](dinov3/README.md#evaluate) |
 
 ```bash

@@ -13,8 +13,9 @@ Use the [training environment](../experiments/README.md#setup) and run the follo
   For segmentation install lidarseg, including `v1.0-trainval/lidarseg.json`
   and `lidarseg/v1.0-trainval/`. Neither task needs sweeps.
 - `BASE`: original, non-register DINOv2 ViT-B/14 weights cached by ScaLR.
-- `CD`: the full ViT-B/14 Stage 2 image checkpoint. Do not use a Stage 1 or
-  smoke checkpoint. Only load trusted weights.
+- `CD`: your Stage 2 image checkpoint or `lacd_vitb14_nuscenes.pth` from the
+  [reproduced weights](https://github.com/kaist-ami/LACD/releases/tag/vitb14-nuscenes-v1).
+  Only load trusted weights. Do not use a Stage 1 or smoke checkpoint.
 
 ```bash
 conda activate lacd-train
@@ -28,7 +29,6 @@ Optional CPU checks for data splits, projections, weights and gradients:
 
 ```bash
 python check.py --root "$DATA" --checkpoint "$BASE"
-# After both training stages:
 python check.py --root "$DATA" --encoder lacd --checkpoint "$CD"
 ```
 
