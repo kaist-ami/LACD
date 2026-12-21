@@ -56,17 +56,23 @@ index 9d71e9d..abf6eff 100644
 
      def __len__(self):
 diff --git a/distill.py b/distill.py
-index bc58728..7d80d13 100644
+index bc58728..97b9ca0 100644
 --- a/distill.py
 +++ b/distill.py
-@@ -25,5 +25,5 @@ from utils.scheduler import WarmupCosine
+@@ -14,4 +14,5 @@
+
+
++import hashlib
+ import os
+ import yaml
+@@ -25,5 +26,5 @@ from utils.scheduler import WarmupCosine
  from datasets import LIST_DATASETS_DISTILL, CollateDistillation
  from utils.distiller import Distiller
 -from models.image_teacher import ImageTeacher
 +from models.image_teacher import ImageEncoder
 
 
-@@ -39,4 +39,7 @@ def get_datasets(config, args):
+@@ -39,4 +40,7 @@ def get_datasets(config, args):
      kwargs = {
          "rootdir": args.path_dataset,
 +        "metadata": os.path.join(args.metadata, config["split"] + ".jsonl"),
@@ -74,7 +80,7 @@ index bc58728..7d80d13 100644
 +        "augment": config["augment"],
          "input_feat": config["point_backbone"]["input_features"],
          "voxel_size": config["point_backbone"]["voxel_size"],
-@@ -89,8 +92,14 @@ def get_optimizer(parameters, config):
+@@ -89,8 +93,14 @@ def get_optimizer(parameters, config):
 
 
 +class ScalarWarmupCosine(WarmupCosine):
@@ -90,7 +96,7 @@ index bc58728..7d80d13 100644
 +        ScalarWarmupCosine(
              config["optim"]["iter_warmup"],
              config["dataloader"]["num_epochs"] * len_train_loader,
-@@ -101,4 +110,17 @@ def get_scheduler(optimizer, config, len_train_loader):
+@@ -101,4 +111,17 @@ def get_scheduler(optimizer, config, len_train_loader):
 
 
 +def load_stage1(path, *, smoke):
@@ -108,7 +114,7 @@ index bc58728..7d80d13 100644
 +
  def distributed_training(gpu, ngpus_per_node, args, config):
 
-@@ -116,4 +138,9 @@ def distributed_training(gpu, ngpus_per_node, args, config):
+@@ -116,4 +139,9 @@ def distributed_training(gpu, ngpus_per_node, args, config):
          )
 
 +    if args.seed is not None:
@@ -118,7 +124,7 @@ index bc58728..7d80d13 100644
 +
      # --- Build networks
      model_point = Segmenter(
-@@ -125,5 +152,12 @@ def distributed_training(gpu, ngpus_per_node, args, config):
+@@ -125,5 +153,12 @@ def distributed_training(gpu, ngpus_per_node, args, config):
          layer_norm=config["point_backbone"]["layernorm"],
      )
 -    model_image = ImageTeacher(config)
@@ -132,7 +138,7 @@ index bc58728..7d80d13 100644
 +        model_point.requires_grad_(False).eval()
 
      # ---
-@@ -145,11 +179,13 @@ def distributed_training(gpu, ngpus_per_node, args, config):
+@@ -145,11 +180,13 @@ def distributed_training(gpu, ngpus_per_node, args, config):
          )
          model_point = torch.nn.SyncBatchNorm.convert_sync_batchnorm(model_point)
 -        model_point = torch.nn.parallel.DistributedDataParallel(
@@ -153,7 +159,7 @@ index bc58728..7d80d13 100644
 +            )
      elif args.gpu is not None:
          # Training on one GPU
-@@ -161,11 +197,12 @@ def distributed_training(gpu, ngpus_per_node, args, config):
+@@ -161,11 +198,12 @@ def distributed_training(gpu, ngpus_per_node, args, config):
          model_point = torch.nn.DataParallel(model_point).cuda()
          model_image = torch.nn.DataParallel(model_image).cuda()
 +    student = model_point if stage == 1 else model_image
@@ -169,14 +175,14 @@ index bc58728..7d80d13 100644
 +    optim = get_optimizer(student.parameters(), config)
 
      # --- Dataset
-@@ -174,4 +211,6 @@ def distributed_training(gpu, ngpus_per_node, args, config):
+@@ -174,4 +212,6 @@ def distributed_training(gpu, ngpus_per_node, args, config):
 
      # --- Sets the learning rate to the initial LR decayed by 10 every 30 epochs
 +    if args.max_steps is not None and args.max_steps > len(train_loader):
 +        raise ValueError("--max-steps must fit within the first epoch")
      scheduler = get_scheduler(optim, config, len(train_loader))
 
-@@ -190,8 +229,16 @@ def distributed_training(gpu, ngpus_per_node, args, config):
+@@ -190,8 +230,16 @@ def distributed_training(gpu, ngpus_per_node, args, config):
          args.fp16,
          tensorboard=True,
 +        stage=stage,
@@ -196,14 +202,14 @@ index bc58728..7d80d13 100644
 +            torch.distributed.destroy_process_group()
 
 
-@@ -206,5 +253,5 @@ def main(args, config):
+@@ -206,5 +254,5 @@ def main(args, config):
      args.world_size = 1
      # URL used to set up distributed training
 -    args.dist_url = "tcp://127.0.0.1:4444"
 +    args.dist_url = f"tcp://127.0.0.1:{args.port}"
      # Distributed backend'
      args.dist_backend = "nccl"
-@@ -212,7 +259,26 @@ def main(args, config):
+@@ -212,7 +260,33 @@ def main(args, config):
      args.distributed = args.multiprocessing_distributed
 
 +    for path in (args.path_dataset, os.path.join(args.metadata, config["split"] + ".jsonl"), args.stage1):
@@ -211,7 +217,10 @@ index bc58728..7d80d13 100644
 +            raise FileNotFoundError(path)
 +    config["seed"] = args.seed
 +    config["fp16"] = args.fp16
-+    config["stage1"] = args.stage1
++    config["stage1"] = None
++    if args.stage1:
++        with open(args.stage1, "rb") as stream:
++            config["stage1"] = "sha256:" + hashlib.file_digest(stream, "sha256").hexdigest()
 +    config["max_steps"] = args.max_steps
 +
      # Create log directory
@@ -219,7 +228,11 @@ index bc58728..7d80d13 100644
 
 +    config_path = os.path.join(args.log_path, "recipe.yaml")
 +    if args.restart:
-+        if config != load_model_config(config_path):
++        previous = load_model_config(config_path)
++        # Older recipes recorded the supplied path instead of a digest.
++        if args.stage1 and not args.stage1.startswith("sha256:") and previous.get("stage1") == args.stage1:
++            previous["stage1"] = config["stage1"]
++        if config != previous:
 +            raise ValueError("Resume requires the original training recipe.")
 +    else:
 +        if any(os.path.isfile(os.path.join(args.log_path, name))
@@ -230,7 +243,7 @@ index bc58728..7d80d13 100644
 +
      # Set seed
      if args.seed is not None:
-@@ -234,4 +300,8 @@ def main(args, config):
+@@ -234,4 +308,8 @@ def main(args, config):
      # Multi-GPU or Not
      ngpus_per_node = torch.cuda.device_count()
 +    if not ngpus_per_node:
@@ -239,7 +252,7 @@ index bc58728..7d80d13 100644
 +        raise ValueError("Global batch size must be divisible by the GPU count")
      if args.multiprocessing_distributed:
          # Since we have ngpus_per_node processes per node, the total world_size
-@@ -252,13 +322,15 @@ def main(args, config):
+@@ -252,13 +330,15 @@ def main(args, config):
  def get_default_parser():
      parser = argparse.ArgumentParser(description="Training")
 -    parser.add_argument(
@@ -262,7 +275,7 @@ index bc58728..7d80d13 100644
 +        type=str, required=True,
          help="Path to dataset",
      )
-@@ -304,4 +376,23 @@ if __name__ == "__main__":
+@@ -304,4 +384,23 @@ if __name__ == "__main__":
      config = load_model_config(args.config)
 
 +    if args.max_steps is not None and (args.max_steps < 1 or args.restart):

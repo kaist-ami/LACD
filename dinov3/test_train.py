@@ -6,6 +6,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 import train
+import yaml
 from torch import nn
 
 
@@ -19,6 +20,52 @@ def args_for(root, stage):
 
 
 class TestTraining(unittest.TestCase):
+    def test_portable_recipes(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp) / "first"
+            root.mkdir()
+            for name in ("hubconf.py", "raw.pth", "dry_day.jsonl", "all.jsonl"):
+                (root / name).touch()
+            for stage in (1, 2):
+                args = args_for(root, stage)
+                train.prepare_run(args, train.recipe(args, 1))
+                (args.log_path / "ckpt_last.pth").write_bytes(b"student")
+                text = (args.log_path / "recipe.yaml").read_text()
+                self.assertNotIn(str(root.resolve()), text)
+                self.assertIn("sha256:", text)
+
+            root = root.rename(root.with_name("moved"))
+            for stage in (1, 2):
+                args = args_for(root, stage)
+                args.restart = True
+                train.prepare_run(args, train.recipe(args, 1))
+            args.stage1.write_bytes(b"different student")
+            with self.assertRaisesRegex(ValueError, "Restart"):
+                train.prepare_run(args, train.recipe(args, 1))
+            args.weights.write_bytes(b"different teacher")
+            with self.assertRaisesRegex(ValueError, "matching"):
+                train.prepare_run(args, train.recipe(args, 1))
+
+    def test_legacy_recipe(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for name in ("hubconf.py", "raw.pth", "dry_day.jsonl", "all.jsonl"):
+                (root / name).touch()
+            for stage in (1, 2):
+                args = args_for(root, stage)
+                args.log_path.mkdir()
+                (args.log_path / "ckpt_last.pth").touch()
+                old = dict(train.recipe(args, 1), weights=str(args.weights.resolve()),
+                           stage1=str(args.stage1.resolve()) if args.stage1 else None)
+                path = args.log_path / "recipe.yaml"
+                path.write_text(yaml.safe_dump(old))
+                args.restart = True
+                train.prepare_run(args, train.recipe(args, 1))
+                self.assertEqual(yaml.safe_load(path.read_text()), old)
+            args.weights = args.weights.rename(root / "other.pth")
+            with self.assertRaises(ValueError):
+                train.prepare_run(args, train.recipe(args, 1))
+
     def test_direction_and_schedule(self):
         point = nn.Linear(2, 3)
         scalr = SimpleNamespace(Segmenter=lambda **kw: point,

@@ -87,9 +87,9 @@ python train.py "${train_args[@]}" --stage 2 --multiprocessing-distributed \
    Both stages use the pre-LayerNorm patch features. We skip CLS and four
    storage tokens and reshape 392 patches into a 14 × 28 grid.
 
-Each stage writes its recipe and student checkpoint. Keep the recipe next
-to the checkpoint. To resume, repeat that stage with `--restart` and the
-same paths, GPU count and settings.
+Keep each recipe next to its checkpoint. To resume, repeat the stage with
+`--restart`, the same inputs, GPU count and settings. New recipes identify
+input checkpoints by SHA-256; older ones require the original paths.
 
 ## Evaluate
 

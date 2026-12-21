@@ -38,7 +38,7 @@ python ScaLR/distill.py "${args[@]}" --config configs/stage2.yaml --log_path "$R
 ```
 
 - For one GPU replace `--multiprocessing-distributed` with `--gpu 0` if both batches fit in memory.
-- Use a new run directory. To resume, repeat the interrupted stage with `--restart` and the same configuration. Stage 2 requires the final Stage 1 checkpoint (epoch index 48).
+- Use a new run directory, or resume with `--restart` and the same configuration. Stage 2 identifies the final Stage 1 checkpoint (epoch index 48) by SHA-256; older recipes require the original path.
 - Both directions minimize the mean Euclidean distance between normalized matched features. Stage 1 uses rotations and flips; Stage 2 freezes the entire point model, including its projection.
 
 Next: [evaluate the original and distilled encoders](../evaluation/README.md) from `../evaluation`.

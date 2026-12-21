@@ -1,6 +1,7 @@
 """LA-CD with DINOv3 ViT-H+/16, using the patched ScaLR training loop."""
 
 import argparse
+import hashlib
 import random
 import sys
 from pathlib import Path
@@ -43,10 +44,23 @@ def recipe(args, world_size):
         raise ValueError("Global batch size must be a positive multiple of the GPU count")
     loader["num_workers"] = args.workers
     config.update(seed=args.seed, fp16=args.fp16, world_size=world_size,
-                  weights=str(args.weights.resolve()), dinov3_revision=REVISION,
-                  stage1=str(args.stage1.resolve()) if args.stage1 else None,
-                  max_steps=args.max_steps)
+                  dinov3_revision=REVISION, max_steps=args.max_steps)
     return config
+
+
+def checkpoint_id(path):
+    with path.open("rb") as stream:
+        return "sha256:" + hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def read_recipe(path, args, config):
+    previous = yaml.safe_load(path.read_text())
+    # Accept legacy paths only when they match the supplied inputs.
+    for key in ("weights", "stage1"):
+        source = getattr(args, key)
+        if source is not None and previous.get(key) == str(source.resolve()):
+            previous[key] = config[key]
+    return previous
 
 
 def prepare_run(args, config):
@@ -54,10 +68,14 @@ def prepare_run(args, config):
         raise ValueError("Missing nuScenes data or generated training metadata")
     if not (args.dinov3_repo / "hubconf.py").is_file() or not args.weights.is_file():
         raise ValueError("Provide a local DINOv3 checkout and ViT-H+/16 weights")
+    if args.stage1 and not args.stage1.is_file():
+        raise ValueError("Missing Stage 1 checkpoint")
+    config["weights"] = checkpoint_id(args.weights)
+    config["stage1"] = checkpoint_id(args.stage1) if args.stage1 else None
     if args.stage1:
-        previous = yaml.safe_load(args.stage1.with_name("recipe.yaml").read_text())
+        previous = read_recipe(args.stage1.with_name("recipe.yaml"), args, config)
         identity = ("image_backbone", "point_backbone", "weights", "dinov3_revision")
-        if not args.stage1.is_file() or previous["stage"] != 1 or any(
+        if previous["stage"] != 1 or any(
             previous.get(k) != config[k] for k in identity
         ):
             raise ValueError("Use the matching DINOv3 Stage 1 checkpoint and recipe")
@@ -65,7 +83,7 @@ def prepare_run(args, config):
             raise ValueError("A smoke checkpoint cannot be used for full Stage 2")
     path = args.log_path / "recipe.yaml"
     if args.restart:
-        if not (args.log_path / "ckpt_last.pth").is_file() or yaml.safe_load(path.read_text()) != config:
+        if not (args.log_path / "ckpt_last.pth").is_file() or read_recipe(path, args, config) != config:
             raise ValueError("Restart requires the original recipe and checkpoint")
     else:
         args.log_path.mkdir(parents=True, exist_ok=False)
