@@ -68,6 +68,15 @@ class TestScores(unittest.TestCase):
         hist[1, 3] = 1  # Only the previously empty class 3 changes IoU.
         self.assertEqual(_miou(hist), 100 * 13 / 16)
 
+    def test_night_classes(self):
+        hist = torch.eye(17, dtype=torch.long)
+        hist[[3, 5, 9]] = 0
+        # Three missed trucks still count against truck IoU in every case.
+        for empty, misses in enumerate(([1, 1, 1], [2, 0, 1], [3, 0, 0])):
+            hist[10, [3, 5, 9]] = torch.tensor(misses)
+            self.assertEqual(_miou(hist), 100 * (12 + 1 / 4 + empty) / 16)
+            self.assertAlmostEqual(_miou(hist, "night"), 100 * (12 + 1 / 4) / 13, places=4)
+
     def test_segmentation_void(self):
         logits = torch.zeros(3, 17, 1, 2)
         indices = [[0, 3], [1, 1], [3, 2]]
@@ -75,9 +84,10 @@ class TestScores(unittest.TestCase):
             for j, label in enumerate(pair):
                 logits[i, label, 0, j] = 2
         logits[0, 1, 0, 0] = 1
+        logits[2, 0, 0, 1] = 3
         batch = {
             "input_I": logits,
-            "points_labels": torch.tensor([1, 0, 2, 1, 3, 2]),
+            "points_labels": torch.tensor([1, 0, 2, 1, 2, 2]),
             "pairing_points": torch.arange(6),
             "pairing_images": torch.tensor([[i, 0, j] for i in range(3) for j in range(2)]),
             "len_batch": [2, 2, 2],
@@ -85,7 +95,10 @@ class TestScores(unittest.TestCase):
         scores = evaluate(nn.Identity(), [batch], [0, 1, 2], False, "cpu")
         self.assertEqual(scores["miou"]["day-clear"], 100)
         self.assertEqual(scores["diagnostic_allow_void"]["day-clear"], 100 * 15 / 16)
-        self.assertAlmostEqual(scores["miou"]["full"], 100 * (14 + 2 / 3 + 1 / 2) / 16, places=4)
+        self.assertEqual(scores["miou"]["day-rain"], 100 * (14 + 1 / 2) / 16)
+        self.assertAlmostEqual(scores["miou"]["full"], 100 * (13 + 2 / 3 + 1 / 3) / 16, places=4)
+        self.assertAlmostEqual(scores["miou"]["night"], 100 * (12 + 1 / 2) / 13, places=4)
+        self.assertAlmostEqual(scores["diagnostic_allow_void"]["night"], 100 * 12 / 13, places=4)
 
 
 if __name__ == "__main__":

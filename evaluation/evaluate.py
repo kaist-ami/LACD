@@ -84,16 +84,15 @@ def run(nusc, args, task):
             raise ValueError(f"Incompatible checkpoint: {path}")
         model.load_state_dict(state["model"], strict=True)
         start = state["epoch"]
-        if args.eval_only:
-            if start != EPOCHS:
-                raise ValueError("Evaluation requires the final downstream epoch")
+        if start == EPOCHS:
             return {**spec, **evaluate(model, valid, val.groups, depth, "cuda")}
+        if args.eval_only:
+            raise ValueError("Evaluation requires the final downstream epoch")
         optimizer.load_state_dict(state["optimizer"])
         schedule.load_state_dict(state["schedule"])
         torch.set_rng_state(state["rng"])
         torch.cuda.set_rng_state(state["cuda_rng"])
         random.setstate(state["random"])
-        result = state["scores"]
         del state
 
     train = ProjectedFrames(nusc, "train", depth, one_percent=task == "seg-ft")

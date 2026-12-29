@@ -6,17 +6,20 @@ import torch
 from readout import project
 
 WEATHER = ("day-clear", "day-rain", "night")
+# Appendix C.3 excludes bus, construction vehicle and trailer from the night mean.
+NIGHT_CLASSES = [i for i in range(1, 17) if i not in (3, 5, 9)]
 
 
-def _miou(matrix):
-    """Score 16 foreground classes, ignoring ground-truth ID 0."""
+def _miou(matrix, split="full"):
+    """Average foreground IoUs, ignoring ground-truth ID 0."""
     matrix = matrix.float()
     matrix[0] = 0
     correct = matrix.diagonal()
     union = matrix.sum(0) + matrix.sum(1) - correct
-    # SLidR counts empty unions as IoU 1, including on weather subsets.
+    # SLidR counts empty unions as IoU 1.
     iou = torch.where(union > 0, correct / union, 1.0)
-    return 100 * iou[1:].mean().item()
+    scored = iou[NIGHT_CLASSES] if split == "night" else iou[1:]
+    return 100 * scored.mean().item()
 
 
 def _grouped(totals):
@@ -73,5 +76,5 @@ def evaluate(model, source, labels, depth, device):
         }
     else:
         for key, hist in zip(("miou", "diagnostic_allow_void"), confusion):
-            result[key] = {k: _miou(m) for k, m in _grouped(hist).items()}
+            result[key] = {k: _miou(m, k) for k, m in _grouped(hist).items()}
     return result

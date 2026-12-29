@@ -88,10 +88,15 @@ for the same encoder, protocol and nuScenes split. For DINOv3, see the
 - [Scoring](scores.py): pool points within each split. Full is computed from
   pooled counts, not the average of the three subset metrics. Segmentation
   uses cross-entropy plus [Lovász-Softmax](https://arxiv.org/abs/1705.08790)
-  on non-void points. `miou` is the 16-class validation score, ignoring label 0
-  and suppressing the void prediction. SLidR assigns IoU 1 to empty unions.
-  Night has no bus, construction vehicle or trailer labels. Each contributes
-  6.25 mIoU points if never predicted on a labeled point, otherwise zero.
-  `diagnostic_allow_void` is a separate comparison that permits void predictions.
+  on non-void points. `miou` suppresses void predictions and
+  `diagnostic_allow_void` permits them. Both ignore ground-truth label 0 and
+  assign IoU 1 to empty unions, following SLidR.
+  Full, Day-clear and Day-rain average IoU over 16 classes. Night averages
+  over 13, excluding the three classes absent from the ground truth
+  (bus, construction vehicle and trailer) as specified in
+  [arXiv Appendix C.3](https://arxiv.org/html/2602.12524v1#A3.SS3).
+  Predicting one of these classes still counts as a miss for the true class.
+  Earlier 16-class Night scores are not directly comparable. For ViT-B/14,
+  rescore finished `seg-lp` and `seg-ft` runs with `--eval-only`.
   Depth uses camera-frame Z in metres, MSE for training and point-pooled
   `rmse` for evaluation.
