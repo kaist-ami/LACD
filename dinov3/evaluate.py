@@ -1,5 +1,6 @@
-"""Evaluate frozen DINOv3 ViT-H+/16 features before or after distillation."""
+"""Evaluate DINOv3 ViT-H+/16 before or after distillation, frozen or fine-tuned."""
 import argparse
+import copy
 import json
 import random
 import sys
@@ -28,12 +29,14 @@ RECIPES = {
     "nuimages-seg": (nuim.BATCH_SIZE, nuim.LR, nuim.NUM_CLASSES),
     "nuscenes-depth": (16, 1e-2, 1),
 }
+FINETUNE_LR = 2e-4
 
 
 class Probe(nn.Module):
-    def __init__(self, encoder, channels):
+    def __init__(self, encoder, channels, finetune=False):
         super().__init__()
-        self.encoder = encoder.requires_grad_(False).eval()
+        self.finetune = finetune
+        self.encoder = encoder.requires_grad_(finetune).eval()
         self.normalize = Normalize([0.485, 0.456, 0.406], [0.229, 0.224, 0.225])
         self.head = nn.Sequential(
             nn.Conv2d(CHANNELS, channels, kernel_size=1),
@@ -48,7 +51,7 @@ class Probe(nn.Module):
     def forward(self, images):
         if images.shape[1:] != (3, *SIZE):
             raise ValueError("Expected RGB images at 224 x 448")
-        with torch.no_grad():
+        with torch.set_grad_enabled(self.finetune and torch.is_grad_enabled()):
             grid = patch_grid(self.encoder, self.normalize(images))
         if grid.shape != (len(images), CHANNELS, SIZE[0] // PATCH_SIZE, SIZE[1] // PATCH_SIZE):
             raise ValueError(f"Unexpected ViT-H+/16 feature grid: {tuple(grid.shape)}")
@@ -124,6 +127,8 @@ def run(task, encoder, nusc, args):
     dense = task == "nuimages-seg"
     depth = task == "nuscenes-depth"
     size, lr, channels = RECIPES[task]
+    if args.finetune:
+        lr = FINETUNE_LR
     train, val = datasets(task, nusc, args.nuimages)
     groups = None if dense else val.groups
     if args.smoke:
@@ -144,9 +149,12 @@ def run(task, encoder, nusc, args):
     if not len(training):
         raise ValueError("Training split has no complete batch")
 
-    model = Probe(encoder, channels).to(args.device)
-    optimizer = torch.optim.AdamW(model.head.parameters(), lr=lr, weight_decay=1e-4)
+    model = Probe(encoder, channels, args.finetune).to(args.device)
+    trained = [p for p in model.parameters() if p.requires_grad]
+    optimizer = torch.optim.AdamW(trained, lr=lr, weight_decay=1e-4)
     schedule = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, EPOCHS)
+    if args.finetune:  # TF32 matrix products speed up training. Turn them off to score.
+        torch.backends.cuda.matmul.allow_tf32 = True
     for epoch in range(1, (1 if args.smoke else EPOCHS) + 1):
         model.train()
         total = 0.0
@@ -168,6 +176,8 @@ def run(task, encoder, nusc, args):
                 print(f"{task} epoch {epoch} step {step}/{len(training)} loss {total/step:.6f}", flush=True)
         schedule.step()
 
+    if args.finetune:
+        torch.backends.cuda.matmul.allow_tf32 = False
     scores = (score_pixels(model, validation, args.device) if dense else
               score_points(model, validation, groups, depth, args.device))
     if args.smoke:
@@ -175,17 +185,19 @@ def run(task, encoder, nusc, args):
         return
     spec = {
         "task": task, "encoder": "dinov3+cd" if args.distilled else "dinov3", "revision": REVISION,
-        "protocol": "reconstructed-linear-probe", "seed": args.seed, "epochs": EPOCHS,
+        "protocol": "reconstructed-" + ("fine-tuning" if args.finetune else "linear-probe"),
+        "seed": args.seed, "epochs": EPOCHS,
         "batch_size": size, "lr": lr, "train_frames": len(train), "val_frames": len(val),
     }
     if dense:
         spec["classes"] = list(nuim.CLASS_NAMES)
     report = json.dumps({**spec, **scores}, indent=2, allow_nan=False)
-    with (out / "head.pt").open("xb") as stream:
-        torch.save({"spec": spec, "head": model.head.state_dict()}, stream)
+    print(report, flush=True)
     with (out / "scores.json").open("x", encoding="utf-8") as stream:
         stream.write(report + "\n")
-    print(report, flush=True)
+    part, weights = ("model", model) if args.finetune else ("head", model.head)
+    with (out / f"{part}.pt").open("xb") as stream:
+        torch.save({"spec": spec, part: weights.state_dict()}, stream)
 
 
 def main():
@@ -193,6 +205,7 @@ def main():
     parser.add_argument("--dinov3-repo", type=Path, required=True, help="Local Meta DINOv3 checkout")
     parser.add_argument("--weights", type=Path, required=True, help="Raw ViT-H+/16 or completed Stage 2 weights")
     parser.add_argument("--distilled", action="store_true", help="Use the completed CD image encoder")
+    parser.add_argument("--finetune", action="store_true", help="Train the encoder together with the head")
     parser.add_argument("--task", choices=["all", *RECIPES], default="all")
     parser.add_argument("--nuscenes", type=Path, help="nuScenes v1.0-trainval root")
     parser.add_argument("--nuimages", type=Path, help="nuImages v1.0-train and v1.0-val root")
@@ -200,7 +213,7 @@ def main():
     parser.add_argument("--workers", type=int, default=4)
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--device", choices=["cpu", "cuda"], default="cuda")
-    parser.add_argument("--smoke", action="store_true", help="One head update and sampled validation; no files")
+    parser.add_argument("--smoke", action="store_true", help="One update and sampled validation; no files")
     args = parser.parse_args()
     tasks = list(RECIPES) if args.task == "all" else [args.task]
     need_nusc = any(t.startswith("nuscenes-") for t in tasks)
@@ -223,7 +236,8 @@ def main():
     if not args.smoke:
         args.output.mkdir(parents=True)
     for task in tasks:
-        run(task, encoder, nusc, args)
+        # Fine-tuning changes the encoder, so give each task its own copy.
+        run(task, copy.deepcopy(encoder) if args.finetune else encoder, nusc, args)
 
 
 if __name__ == "__main__":

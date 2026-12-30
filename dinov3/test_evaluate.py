@@ -1,6 +1,7 @@
-"""CPU checks for DINOv3 linear probes without checkpoints or datasets."""
+"""CPU checks for DINOv3 evaluation without checkpoints or datasets."""
 import io
 import json
+import sys
 import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
@@ -22,6 +23,7 @@ class ToyEncoder(nn.Module):
         self.scale = nn.Parameter(torch.ones(()))
 
     def forward_features(self, x):
+        self.grad_enabled = torch.is_grad_enabled()
         values = x[:, :1].mean((2, 3), keepdim=False).unsqueeze(-1)
         tokens = (values * self.scale).expand(-1, 5 + 14 * 28, ev.CHANNELS)
         return {"x_prenorm": tokens}
@@ -57,11 +59,23 @@ class TestDinoV3Probes(unittest.TestCase):
         x = torch.zeros(1, 3, *ev.SIZE)
         pred = model(x)
         self.assertEqual(pred.shape, (1, 1, *ev.SIZE))
+        self.assertFalse(model.encoder.grad_enabled)
         pred.sum().backward()
         self.assertIsNone(model.encoder.scale.grad)
         self.assertTrue(model.head[0].weight.grad.abs().sum() > 0)
         with self.assertRaises(ValueError):
             model(x[:, :, :-1])
+
+    def test_finetune_gradients(self):
+        model = ev.Probe(ToyEncoder(), 1, finetune=True).train()
+        self.assertFalse(model.encoder.training)
+        x = torch.zeros(1, 3, *ev.SIZE)
+        model(x).sum().backward()
+        self.assertTrue(model.encoder.scale.grad.abs() > 0)
+        self.assertTrue(model.head[0].weight.grad.abs().sum() > 0)
+        with torch.no_grad():
+            model(x)
+        self.assertFalse(model.encoder.grad_enabled)
 
     def test_dense_confusion(self):
         n = ev.nuim.NUM_CLASSES
@@ -81,18 +95,57 @@ class TestDinoV3Probes(unittest.TestCase):
                 ev.score_pixels(nn.Identity(), DataLoader([(logits, invalid)]), "cpu")
 
     def test_smoke_all_tasks(self):
-        args = SimpleNamespace(seed=0, smoke=True, workers=0, nuimages=None, device="cpu")
         for task in ev.RECIPES:
             data = dense_rows() if task == "nuimages-seg" else ProjectedRows(task == "nuscenes-depth")
-            with self.subTest(task=task), patch.object(ev, "datasets", return_value=(data, data)):
-                with redirect_stdout(io.StringIO()) as log:
-                    ev.run(task, ToyEncoder(), None, args)
-                self.assertIn("smoke check passed", log.getvalue())
+            for finetune in (False, True):
+                args = SimpleNamespace(seed=0, smoke=True, finetune=finetune, workers=0,
+                                       nuimages=None, device="cpu")
+                encoder, loss_for, tf32 = ToyEncoder(), ev.loss_for, []
+
+                def loss(*values):
+                    tf32.append(torch.backends.cuda.matmul.allow_tf32)
+                    return loss_for(*values)
+
+                with self.subTest(task=task, finetune=finetune), \
+                        patch.object(ev, "datasets", return_value=(data, data)), \
+                        patch.object(ev, "loss_for", loss), \
+                        patch.object(torch.optim, "AdamW", wraps=torch.optim.AdamW) as adamw:
+                    with redirect_stdout(io.StringIO()) as log:
+                        ev.run(task, encoder, None, args)
+                    self.assertIn("smoke check passed", log.getvalue())
+                    self.assertEqual(encoder.scale.item() != 1, finetune)
+                    trained = adamw.call_args.args[0]
+                    self.assertEqual(len(trained), 3 if finetune else 2)
+                    self.assertEqual(any(p is encoder.scale for p in trained), finetune)
+                    lr = 2e-4 if finetune else ev.RECIPES[task][1]
+                    self.assertEqual(adamw.call_args.kwargs, {"lr": lr, "weight_decay": 1e-4})
+                    self.assertEqual(tf32, [finetune])
+                    self.assertFalse(torch.backends.cuda.matmul.allow_tf32)
+
+    def test_finetune_starts_each_task_from_the_given_encoder(self):
+        encoder, starts = ToyEncoder(), []
+
+        def run(task, copied, nusc, args):
+            starts.append((task, copied.scale.item()))
+            copied.scale.data += 1
+
+        with TemporaryDirectory() as temp:
+            root = Path(temp)
+            (root / "v1.0-trainval").mkdir()
+            for name in ("v1.0-trainval/lidarseg.json", "weights.pth"):
+                (root / name).touch()
+            argv = ["evaluate.py", "--dinov3-repo", temp, "--weights", str(root / "weights.pth"),
+                    "--nuscenes", temp, "--nuimages", temp, "--finetune", "--smoke", "--device", "cpu"]
+            with patch.object(sys, "argv", argv), patch.object(ev, "build_encoder", return_value=encoder), \
+                    patch.object(ev, "NuScenes"), patch.object(ev, "run", run):
+                ev.main()
+        self.assertEqual(starts, [(task, 1.0) for task in ev.RECIPES])
+        self.assertEqual(encoder.scale.item(), 1)
 
     def test_results_never_overwrite(self):
         with TemporaryDirectory() as temp:
             out = Path(temp)
-            args = SimpleNamespace(seed=42, smoke=False, workers=0, nuimages=None,
+            args = SimpleNamespace(seed=42, smoke=False, finetune=False, workers=0, nuimages=None,
                                    device="cpu", output=out, distilled=True)
             data = ProjectedRows(False)
             with patch.object(ev, "datasets", return_value=(data, data)), patch.object(ev, "EPOCHS", 1), \
@@ -106,6 +159,17 @@ class TestDinoV3Probes(unittest.TestCase):
                 self.assertEqual(set(ckpt["head"]), {"0.weight", "0.bias"})
                 with self.assertRaises(FileExistsError):
                     ev.run("nuscenes-seg", ToyEncoder(), None, args)
+                self.assertEqual((meta["protocol"], meta["lr"]), ("reconstructed-linear-probe", 5e-4))
+
+                args.output, args.finetune = out / "finetune", True
+                args.output.mkdir()
+                ev.run("nuscenes-seg", ToyEncoder(), None, args)
+                target = args.output / "nuscenes-seg"
+                meta = json.loads((target / "scores.json").read_text())
+                self.assertEqual((meta["protocol"], meta["lr"]), ("reconstructed-fine-tuning", 2e-4))
+                ckpt = torch.load(target / "model.pt", map_location="cpu", weights_only=True)
+                self.assertNotEqual(ckpt["model"]["encoder.scale"].item(), 1)
+                ev.Probe(ToyEncoder(), 17, finetune=True).load_state_dict(ckpt["model"])
 
 
 if __name__ == "__main__":
