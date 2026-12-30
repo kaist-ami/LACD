@@ -10,9 +10,12 @@ Use the [training environment](../experiments/README.md#setup) on one GPU. Run f
 
 - `DATA`: [nuScenes v1.0-trainval](https://www.nuscenes.org/nuscenes) with
   `v1.0-trainval/`, `maps/`, `samples/LIDAR_TOP/` and the six camera folders.
-  For segmentation install lidarseg, including `v1.0-trainval/lidarseg.json`
-  and `lidarseg/v1.0-trainval/`. Neither task needs sweeps.
-- `BASE`: original, non-register DINOv2 ViT-B/14 weights cached by ScaLR.
+  For segmentation install lidarseg: `lidarseg/v1.0-trainval/`, and `lidarseg.json`
+  and `category.json` in `v1.0-trainval/`. Neither task needs sweeps.
+- `BASE`: original, non-register DINOv2 ViT-B/14 weights. Training downloads them.
+  Otherwise save the
+  [official file](https://dl.fbaipublicfiles.com/dinov2/dinov2_vitb14/dinov2_vitb14_pretrain.pth)
+  at the `BASE` path below.
 - `CD`: your Stage 2 image checkpoint. To use the
   [reproduced weights](https://github.com/kaist-ami/LACD/releases/tag/vitb14-nuscenes-v1),
   extract the archive into `../weights/` and set `CD=../weights/lacd_vitb14_nuscenes.pth`.
@@ -50,29 +53,15 @@ python evaluate.py --root "$DATA" --encoder lacd --checkpoint "$CD" --output run
 | `depth-lp` | 100% | Front | 16 | 0.01 |
 | `depth-ft` | 100% | Front | 16 | 0.00002 |
 
-Select one protocol with `--task NAME`. Each task writes `last.pt` after each epoch and `scores.json` after epoch 10. Add `--resume` after an interruption, or `--eval-only` to score a final checkpoint in `recomputed.json` without training.
+Select one protocol with `--task NAME`. Each task writes `last.pt` after each epoch and `scores.json` after epoch 10. Add `--resume` after an interruption, or `--eval-only` to score a finished run again in `recomputed.json`.
 
 ```bash
 python evaluate.py --root "$DATA" --encoder lacd --checkpoint "$CD" \
   --output runs/lacd --task depth-ft --eval-only
 ```
 
-## Reference results
-
-Compare the final epoch with the [published scores](https://doi.org/10.1109/LRA.2026.3717193)
-for the same encoder, protocol and nuScenes split. For DINOv3, see the
-[linear probes](../dinov3/README.md#evaluate).
-
-| Metric | Task | Encoder | Full | Day-clear | Day-rain | Night |
-| --- | --- | --- | ---: | ---: | ---: | ---: |
-| mIoU (%) ↑ | seg-lp | DINOv2 | 52.3 | 53.3 | 50.1 | 33.8 |
-| | | + CD | 55.5 | 56.6 | 54.7 | 37.4 |
-| mIoU (%) ↑ | seg-ft | DINOv2 | 39.0 | 40.5 | 38.1 | 24.5 |
-| | | + CD | 39.8 | 41.1 | 38.5 | 26.5 |
-| RMSE (m) ↓ | depth-lp | DINOv2 | 8.01 | 7.86 | 8.26 | 8.76 |
-| | | + CD | 7.18 | 7.01 | 7.19 | 8.28 |
-| RMSE (m) ↓ | depth-ft | DINOv2 | 5.46 | 5.20 | 5.62 | 6.87 |
-| | | + CD | 5.42 | 5.17 | 5.58 | 6.76 |
+Compare `miou` or `rmse` in `<output>/<task>/scores.json` with the
+[paper results](../README.md#paper-results).
 
 ## Protocol
 

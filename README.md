@@ -27,22 +27,16 @@ bash setup.sh  # or: bash setup.sh dinov3
 
 ### DINOv2 ViT-B/14 on nuScenes
 
-| Task | Protocol | DINOv2 | + CD |
-| --- | --- | ---: | ---: |
-| Semantic segmentation · mIoU (%) ↑ | 100% linear probing | 52.3 | 55.5 |
-| | 1% fine-tuning | 39.0 | 39.8 |
-| Monocular depth · RMSE (m) ↓ | 100% linear probing | 8.01 | 7.18 |
-| | 100% fine-tuning | 5.46 | 5.42 |
+Each cell shows DINOv2 → + CD.
 
-[Results by weather and lighting](evaluation/README.md#reference-results)
+| Task | Protocol (% of labels) | Full | Day-clear | Day-rain | Night |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Semantic segmentation<br>mIoU (%) ↑ | 100% linear probing | 52.3→55.5 | 53.3→56.6 | 50.1→54.7 | 33.8→37.4 |
+| | 1% fine-tuning | 39.0→39.8 | 40.5→41.1 | 38.1→38.5 | 24.5→26.5 |
+| Monocular depth<br>RMSE (m) ↓ | 100% linear probing | 8.01→7.18 | 7.86→7.01 | 8.26→7.19 | 8.76→8.28 |
+| | 100% fine-tuning | 5.46→5.42 | 5.20→5.17 | 5.62→5.58 | 6.87→6.76 |
 
-### DINOv3 ViT-H+/16 on nuScenes and nuImages
-
-| Task | Dataset | DINOv3 | + CD |
-| --- | --- | ---: | ---: |
-| Semantic segmentation · mIoU (%) ↑ | nuScenes | 64.5 | 65.4 |
-| | nuImages | 83.7 | 84.2 |
-| Monocular depth · RMSE (m) ↓ | nuScenes | 5.21 | 5.20 |
+[Evaluation settings](evaluation/README.md) · [DINOv3 results](dinov3/README.md#paper-results)
 
 ## Citation
 
